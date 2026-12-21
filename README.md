@@ -48,13 +48,30 @@ What about Raspberry PI (or other ARM)??? Well, I didn't tested it but I guess i
   
   sudo netplan apply
   ```
-- Setup Kubernetes cluster (run it on ARM board):
+- Setup Kubernetes cluster (run it on ARM board). It installs [K3s](https://k3s.io) with Calico, MetalLB, an NFS provisioner and metrics-server. K3s uses the system containerd (shared with Docker), and swap is enabled for Kubernetes (`LimitedSwap`):
   ```bash
   sudo apt update
   sudo apt install -y curl
   curl -sL https://raw.githubusercontent.com/szasza576/arc-on-arm/master/base-infra/kubernetes-setup.sh | sudo bash
   ```
-- Copy the kubeconfig file to your management computer
+  The defaults can be overridden with environment variables, for example:
+  ```bash
+  curl -sL https://raw.githubusercontent.com/szasza576/arc-on-arm/master/base-infra/kubernetes-setup.sh | \
+    sudo MasterIP=192.168.0.190 IngressRange=192.168.0.191-192.168.0.199 SwapSize=16G SwapFile=/swapfile bash
+  ```
+  | Variable | Default | Description |
+  |---|---|---|
+  | `K3sVersion` | `v1.37.4+k3s1` | K3s release |
+  | `CalicoVersion` | `v3.33.1` | Calico release |
+  | `MasterIP` | `192.168.0.190` | Node IP (also used in the kubeconfig and for the NFS server) |
+  | `MasterName` | `kube-master` | Hostname, added to the API server certificate |
+  | `SetHostname` | `true` | `false` keeps the current hostname and `/etc/hosts` |
+  | `IngressRange` | `192.168.0.191-192.168.0.199` | MetalLB address pool |
+  | `PodCIDR` / `ServiceCIDR` | `172.16.0.0/16` / `172.17.0.0/16` | Cluster networks |
+  | `NFSCIDR` | `192.168.0.0/24` | Clients allowed on the NFS share |
+  | `SwapSize` | `16G` | Swap file size, `0` for no swap |
+  | `SwapFile` | `/swapfile` | Swap file path (put it on a fast disk) |
+- Copy the kubeconfig file (`~/.kube/config`, it already points to `MasterIP`) to your management computer
 
 ## Azure setup and Arc connectivity
 Attaching the node with Arc is easy as ARM is supported by Arc so this is just following the [documentation](https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/system-requirements).
@@ -112,13 +129,7 @@ sudo reboot
 ```
 
 # Troubleshoot
-## Dead Kubernetes after restart
-Despite of disabling the swap service, it comes back sometimes. Kubelet doesn't start if the swap is active.
-
-Run these to disable the swap again:
-```bash
-sudo systemctl disable swapfile.swap
-sudo systemctl stop swapfile.swap
-```
-
-Once it is done then Kubelet comes back to service and Kubernetes will be available in 1-2 minutes.
+## Swap
+Earlier versions (kubeadm) disabled swap because the kubelet did not start with active swap. The K3s setup
+allows swap (`failSwapOn: false`, `swapBehavior: LimitedSwap`), so an active swap no longer stops Kubernetes.
+Check it with `swapon --show` and `kubectl get node -o jsonpath='{.items[*].status.nodeInfo.swap}'`.

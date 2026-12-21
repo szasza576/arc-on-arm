@@ -1,16 +1,20 @@
-if [ -z ${K8sVersion+x} ]; then K8sVersion="v1.28"; fi
+if [ -z ${K3sVersion+x} ]; then K3sVersion="v1.37.4+k3s1"; fi
+if [ -z ${CalicoVersion+x} ]; then CalicoVersion="v3.33.1"; fi
 if [ -z ${PodCIDR+x} ]; then PodCIDR="172.16.0.0/16"; fi
 if [ -z ${ServiceCIDR+x} ]; then ServiceCIDR="172.17.0.0/16"; fi
 if [ -z ${IngressRange+x} ]; then IngressRange="192.168.0.191-192.168.0.199"; fi
 if [ -z ${MasterIP+x} ]; then MasterIP="192.168.0.190"; fi
 if [ -z ${MasterName+x} ]; then MasterName="kube-master"; fi
+if [ -z ${SetHostname+x} ]; then SetHostname="true"; fi        # "false": keep the current hostname and /etc/hosts
 if [ -z ${NFSCIDR+x} ]; then NFSCIDR="192.168.0.0/24"; fi
+if [ -z ${SwapSize+x} ]; then SwapSize="16G"; fi                # "0": no swap
+if [ -z ${SwapFile+x} ]; then SwapFile="/swapfile"; fi          # put it on a fast disk (SSD)
 
 
 # Base update
 sudo sed -i 's/#$nrconf{restart} = '"'"'i'"'"';/$nrconf{restart} = '"'"'a'"'"';/g' /etc/needrestart/needrestart.conf
 sudo apt update
-sudo apt upgrade -u
+sudo DEBIAN_FRONTEND=noninteractive apt upgrade -y
 
 
 # Install base tools
@@ -34,16 +38,32 @@ sudo apt install -y \
     jq
 
 
-# Disable Swap
-sudo sed -i '/swap/ s/^\(.*\)$/#\1/g' /etc/fstab
+# Configure swap (Kubernetes NodeSwap, used with swapBehavior: LimitedSwap below)
+# Disable every other swap device/file, then create the swap file.
 sudo swapoff -a
-sudo systemctl disable swapfile.swap
-sudo systemctl stop swapfile.swap
-sudo systemctl mask swapfile.swap
+sudo awk -v keep="$SwapFile" '($3 == "swap" && $1 != keep && $1 !~ /^#/) {$0 = "#" $0} {print}' /etc/fstab | sudo tee /etc/fstab.new > /dev/null
+sudo mv /etc/fstab.new /etc/fstab
+if [ "$SwapFile" != "/swapfile" ] && systemctl list-unit-files swapfile.swap | grep -q swapfile.swap; then
+  sudo systemctl disable --now swapfile.swap
+  sudo systemctl mask swapfile.swap
+fi
+if [ "$SwapSize" != "0" ]; then
+  if [ ! -f "$SwapFile" ]; then
+    sudo mkdir -p "$(dirname "$SwapFile")"
+    sudo fallocate -l "$SwapSize" "$SwapFile"
+    sudo chmod 600 "$SwapFile"
+    sudo mkswap "$SwapFile"
+  fi
+  grep -q "^$SwapFile " /etc/fstab || echo "$SwapFile none swap sw,nofail 0 0" | sudo tee -a /etc/fstab
+  sudo systemctl daemon-reload
+  sudo swapon "$SwapFile"
+fi
 
 # Configure hosts file and hostname
-sudo hostnamectl set-hostname $MasterName
-echo "$MasterIP $MasterName" | sudo tee -a /etc/hosts
+if [ "$SetHostname" = "true" ]; then
+  sudo hostnamectl set-hostname $MasterName
+  echo "$MasterIP $MasterName" | sudo tee -a /etc/hosts
+fi
 
 
 # Enable kernel modules and setup sysctl
@@ -85,85 +105,111 @@ echo \
 sudo apt-get update
 sudo apt install -y containerd.io docker-ce docker-ce-cli
 
-# Configure containerd
+# Configure containerd (CRI plugin enabled, systemd cgroups). K3s uses this containerd instead of its
+# embedded one, so the images live under /var/lib/containerd (shared with Docker) and the local
+# registry / crictl workflows of this repo keep working.
 sudo bash -c "containerd config default > /etc/containerd/config.toml"
 sudo sed -i "s+SystemdCgroup = false+SystemdCgroup = true+g" /etc/containerd/config.toml
 
-sudo systemctl daemon-reload 
+sudo systemctl daemon-reload
 sudo systemctl restart containerd
 sudo systemctl enable containerd
 
 sudo usermod -aG docker $(ls /home/)
-newgrp docker
 
-
-# Install kubectl
-curl -fsSL https://pkgs.k8s.io/core:/stable:/${K8sVersion}/deb/Release.key | sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
-echo "deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/${K8sVersion}/deb/ /" | sudo tee /etc/apt/sources.list.d/kubernetes.list
-
-sudo apt update
-sudo apt -y install kubelet kubeadm kubectl
-sudo apt-mark hold kubelet kubeadm kubectl
-
-echo 'source <(kubectl completion bash)' >> /home/*/.bashrc
 
 #Install Helm
-curl https://baltocdn.com/helm/signing.asc | gpg --dearmor | sudo tee /usr/share/keyrings/helm.gpg > /dev/null
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/helm.gpg] https://baltocdn.com/helm/stable/debian/ all main" | sudo tee /etc/apt/sources.list.d/helm-stable-debian.list
+curl -fsSL https://packages.buildkite.com/helm-linux/helm-debian/gpgkey | gpg --dearmor | sudo tee /usr/share/keyrings/helm.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/helm.gpg] https://packages.buildkite.com/helm-linux/helm-debian/any/ any main" | sudo tee /etc/apt/sources.list.d/helm-stable-debian.list
 sudo apt-get update
 sudo apt-get install -y helm
 
 
-# Configure master node
-sudo systemctl enable kubelet
-sudo kubeadm config images pull
+# Install K3s
+# - external containerd (see above), Calico instead of flannel and the K3s network policy controller
+# - MetalLB instead of servicelb, NFS provisioner instead of local-storage, metrics-server from Helm
+# - kubelet: systemd cgroups, swap allowed (LimitedSwap), same eviction thresholds as before
+sudo mkdir -p /etc/rancher/k3s /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
 
-cat << EOF > kubeadm.conf
-kind: ClusterConfiguration
-apiVersion: kubeadm.k8s.io/v1beta3
-networking:
-  dnsDomain: cluster.local
-  serviceSubnet: $ServiceCIDR
-  podSubnet: $PodCIDR
-controlPlaneEndpoint: $MasterName
----
-kind: KubeletConfiguration
+sudo tee /etc/rancher/k3s/config.yaml<<EOF
+node-ip: $MasterIP
+tls-san:
+  - $MasterIP
+  - $MasterName
+cluster-cidr: $PodCIDR
+service-cidr: $ServiceCIDR
+flannel-backend: none
+disable-network-policy: true
+disable:
+  - traefik
+  - servicelb
+  - local-storage
+  - metrics-server
+container-runtime-endpoint: unix:///run/containerd/containerd.sock
+EOF
+
+sudo tee /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-arc-on-arm.conf<<EOF
 apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
 cgroupDriver: systemd
+failSwapOn: false
+memorySwap:
+  swapBehavior: LimitedSwap
 evictionHard:
     memory.available:  "100Mi"
     nodefs.available:  "2%"
     nodefs.inodesFree: "2%"
     imagefs.available: "2%"
----
-apiVersion: kubeproxy.config.k8s.io/v1alpha1
-kind: KubeProxyConfiguration
-mode: "ipvs"
-ipvs:
-  strictARP: true
 EOF
 
-sudo kubeadm init --config kubeadm.conf
+curl -sfL https://get.k3s.io | sudo INSTALL_K3S_VERSION="$K3sVersion" sh -s -
 
-mkdir -p $HOME/.kube
-sudo cp -f /etc/kubernetes/admin.conf $HOME/.kube/config
-sudo chown $(id -u):$(id -g) $HOME/.kube/config
+# kubeconfig for root and for the users in /home, pointing to the node IP (copy it to your management computer)
+for h in /root /home/*; do
+  sudo mkdir -p $h/.kube
+  sudo sed "s+https://127.0.0.1:6443+https://$MasterIP:6443+" /etc/rancher/k3s/k3s.yaml | sudo tee $h/.kube/config > /dev/null
+  sudo chmod 600 $h/.kube/config
+  sudo chown -R $(stat -c '%u:%g' $h) $h/.kube
+done
+export KUBECONFIG=$HOME/.kube/config
+
+echo 'source <(kubectl completion bash)' >> /home/*/.bashrc
 
 # Waiting for the K8s API server to come up
 test=$(kubectl get pods -A 2>&1)
 while ( echo $test | grep -q "refuse\|error" ); do echo "API server is still down..."; sleep 5; test=$(kubectl get pods -A 2>&1); done
 
-kubectl taint nodes --all node-role.kubernetes.io/control-plane-
-kubectl label nodes --all node.kubernetes.io/exclude-from-external-load-balancers-
 
 # Configre Calico as network plugin
-kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/tigera-operator.yaml
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/${CalicoVersion}/manifests/v3_projectcalico_org.yaml
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/${CalicoVersion}/manifests/tigera-operator.yaml
 
-curl https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/custom-resources.yaml -s -o /tmp/custom-resources.yaml
-sed -i "s+192.168.0.0/16+$PodCIDR+g" /tmp/custom-resources.yaml
-sed -i "s+blockSize: 26+blockSize: 24+g" /tmp/custom-resources.yaml
-kubectl create -f /tmp/custom-resources.yaml
-rm /tmp/custom-resources.yaml
+cat <<EOF | kubectl create -f -
+apiVersion: operator.tigera.io/v1
+kind: Installation
+metadata:
+  name: default
+spec:
+  calicoNetwork:
+    nodeAddressAutodetectionV4:
+      kubernetes: NodeInternalIP
+    ipPools:
+      - name: default-ipv4-ippool
+        blockSize: 24
+        cidr: $PodCIDR
+        encapsulation: VXLANCrossSubnet
+        natOutgoing: Enabled
+        nodeSelector: all()
+---
+apiVersion: operator.tigera.io/v1
+kind: APIServer
+metadata:
+  name: default
+spec: {}
+EOF
+
+# The node becomes Ready once Calico is up
+until kubectl get nodes 2>/dev/null | grep -q " Ready "; do echo "Waiting for Calico / node Ready..."; sleep 10; done
 
 
 # Configure MetalLB

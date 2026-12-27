@@ -17,7 +17,11 @@ spec:
       template:
         spec:
           containers:
-          - image: tonistiigi/binfmt:qemu-v10.2.3
+          # Keep v8.1.5. Newer versions (tested: v10.2.3) place guest memory above the
+          # 47-bit user address range of x86-64, which crashes the Go based AzureML
+          # storage initializer (SIGSEGV in runtime.netpoll). v10.2.3 only works if the
+          # host runs with the "vm.legacy_va_layout=1" sysctl, and it is not faster.
+          - image: tonistiigi/binfmt:qemu-v8.1.5
             name: multi-platform
             args:
             - '--install'

@@ -80,6 +80,9 @@ az connectedk8s connect `
 
 ## QEMU emulator
 Deploy the QEMU emulator. Credits go to [@tonistiigi](https://github.com/tonistiigi) for his great [binfmt](https://github.com/tonistiigi/binfmt) work.
+
+> **Use QEMU v8.1.5, don't upgrade it.** The storage initializer of AzureML crashes with the newer versions (v9.2.0, v9.2.2, v10.0.4, v10.1.3 and v10.2.3 all failed), hence the models can't be deployed.
+
 ```bash
 kubectl apply -f https://raw.githubusercontent.com/szasza576/arc-on-arm/main/base-infra/multiarch.yaml
 ```

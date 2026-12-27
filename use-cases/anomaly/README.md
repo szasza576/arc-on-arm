@@ -14,7 +14,7 @@ so that the branches merge without conflicts. Do not move or rename the headings
 
 ## Model choice
 
-<!-- [A] The model comparison table from SPEC.md section 6.2.8, the sim-to-real note and the measurement table. -->
+<!-- [A] The model comparison table from SPEC.md section 6.3.6, the sim-to-real note and the measurement table. -->
 
 ## Directory structure
 
@@ -22,31 +22,31 @@ so that the branches merge without conflicts. Do not move or rename the headings
 
 ## 1. Export the training pictures from Blender
 
-<!-- [A] SPEC.md section 6.1.1. The pictures already exist, only the process is documented. -->
+<!-- [A] SPEC.md section 6.1. The pictures already exist, only the process is documented. -->
 
 ## 2. Create the data asset
 
-<!-- [A] SPEC.md section 6.1.2. -->
+<!-- [A] SPEC.md section 6.2. -->
 
 ## 3. Train the model
 
-<!-- [A] SPEC.md section 6.2. -->
+<!-- [A] SPEC.md section 6.3: the cheap trial run first, the full run later. -->
 
 ## 4. Convert the model for the NPU
 
-<!-- [A] SPEC.md section 6.3. -->
+<!-- [A] SPEC.md section 6.4. -->
 
 ## 5. Deploy the endpoint
 
-<!-- [A] SPEC.md section 6.6. -->
+<!-- [A] SPEC.md section 6.6: delete yolov5-qnn, deploy, smoke test and the test picture, update. -->
 
 ## 6. Run the processing program
 
-<!-- [B] SPEC.md section 7: wiring of the LEGO HAT, run on the board, run without hardware, web page, settings, tests. -->
+<!-- [B] SPEC.md section 7: wiring of the LEGO HAT, run on the board, test picture, web page, settings, tests. -->
 
 ## Retrain with real camera pictures
 
-<!-- [A] SPEC.md section 6.2.9. -->
+<!-- [A] SPEC.md section 6.3.7. -->
 
 ## Troubleshooting
 

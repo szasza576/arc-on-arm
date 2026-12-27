@@ -1,0 +1,42 @@
+# Usage on the board, see the README about the key: EDGE_ENDPOINT_KEY=... docker compose up --build
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.23.0
+    network_mode: host      # WebRTC needs the real address of the board
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  video:
+    build: .
+    image: edge-video:latest
+    network_mode: host      # only the board itself can publish to MediaMTX
+    depends_on: [mediamtx]
+    devices:
+      - ${CAMERA:-/dev/video2}:/dev/video-camera
+      - ${ENCODER:-/dev/video1}:/dev/video-encoder
+    group_add: ["${VIDEO_GID:-44}"]      # owner group of /dev/video*, 44 on Ubuntu
+    environment:
+      EDGE_SOURCE: /dev/video-camera
+      EDGE_ENCODER_DEVICE: /dev/video-encoder
+      EDGE_ENDPOINT_KEY:     # from the shell, don't write it to a file
+      # These are taken from the shell or from an .env file, see "python -m edge_video --help"
+      EDGE_ENDPOINT_URL:
+      EDGE_WIDTH:
+      EDGE_HEIGHT:
+      EDGE_FPS:
+      EDGE_EXPOSURE_MS:
+      EDGE_GAIN:
+      EDGE_BITRATE:
+      EDGE_WORKERS:
+      EDGE_VIDEO_DELAY:
+      EDGE_CONFIDENCE:
+      EDGE_IOU:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    init: true
+    restart: unless-stopped

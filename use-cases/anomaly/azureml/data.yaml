@@ -1,0 +1,6 @@
+$schema: https://azuremlschemas.azureedge.net/latest/data.schema.json
+name: lego-anomaly-good
+version: "1"
+type: uri_folder
+path: ../data/Training_pics
+description: Rendered pictures of good LEGO products on the belt (Blender, frames 0-100, 800x480).

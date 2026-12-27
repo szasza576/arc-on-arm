@@ -1,0 +1,8 @@
+# torch and torchvision come from the job image and are not replaced
+anomalib==2.9.1
+onnxruntime==1.24.2
+onnx==1.24.0
+onnxscript==0.7.2
+opencv-python-headless==5.1.0.95
+mlflow==3.18.0
+azureml-mlflow==1.62.0.post7

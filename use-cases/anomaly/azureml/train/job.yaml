@@ -1,0 +1,30 @@
+# Runbook 1: trains an anomalib model on serverless GPU (no "compute" key = serverless).
+# The defaults are the cheap trial run; see the README for the full run and for other models.
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+experiment_name: lego-anomaly-train
+code: .
+command: >-
+  pip install --quiet --no-cache-dir -r requirements.txt &&
+  python train.py --data ${{inputs.train_data}} --model ${{inputs.model}}
+  --model-args "${{inputs.model_args}}" --image-size ${{inputs.image_size}}
+  --max-steps ${{inputs.max_steps}} --max-minutes ${{inputs.max_minutes}}
+  --output ${{outputs.model}}
+inputs:
+  train_data:
+    type: uri_folder
+    path: azureml:lego-anomaly-good@latest
+  model: EfficientAd
+  model_args: "model_size=small"
+  image_size: "256,256"
+  max_steps: 3000          # trial run; full run 70000
+  max_minutes: 20          # trial run; full run 150
+outputs:
+  model:
+    type: custom_model
+environment:
+  image: pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime
+resources:
+  instance_type: Standard_NC4as_T4_v3
+limits:
+  timeout: 2700            # trial run; full run 10800

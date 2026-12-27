@@ -1,0 +1,4 @@
+$schema: https://azuremlschemas.azureedge.net/latest/kubernetesOnlineEndpoint.schema.json
+name: lego-anomaly
+compute: azureml:tachyon-compute
+auth_mode: key

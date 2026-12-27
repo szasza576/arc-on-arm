@@ -1,0 +1,17 @@
+$schema: https://azuremlschemas.azureedge.net/latest/kubernetesOnlineDeployment.schema.json
+name: qnn
+type: kubernetes
+endpoint_name: lego-anomaly
+model: azureml:lego-anomaly-qnn@latest
+environment:
+  name: arm-yolo-env-qnn
+  version: 1
+  image: localhost:5000/arm-yolo-env-qnn:1   # local registry of the board, model-agnostic
+code_configuration:
+  code: ../scoring
+  scoring_script: score_anomaly_qnn.py
+instance_type: gpuinstancetype        # the NPU is published as nvidia.com/gpu
+scale_settings:                       # instance_count is ignored on Kubernetes
+  type: target_utilization
+  min_instances: 4
+  max_instances: 4

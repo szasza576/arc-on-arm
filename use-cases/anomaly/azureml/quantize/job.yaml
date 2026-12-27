@@ -1,0 +1,26 @@
+# Runbook 2 for the anomaly model: the generic converter with the LEGO assets and the anomaly preset.
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+experiment_name: lego-anomaly-quantize
+code: ../../../../azureml/model-convert
+command: >-
+  pip install --quiet --no-cache-dir -r requirements.txt &&
+  python convert_qnn.py --model ${{inputs.onnx_model}} --images ${{inputs.calibration_data}}
+  --preset ${{inputs.preset}} --output ${{outputs.model}}
+inputs:
+  onnx_model:
+    type: custom_model
+    path: azureml:lego-anomaly-onnx@latest
+  calibration_data:
+    type: uri_folder
+    path: azureml:lego-anomaly-good@latest
+  preset: anomaly
+outputs:
+  model:
+    type: custom_model
+environment:
+  image: python:3.12-slim
+resources:
+  instance_type: Standard_E4s_v3
+limits:
+  timeout: 3600

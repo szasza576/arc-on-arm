@@ -1,0 +1,94 @@
+# Exposes the Qualcomm QCM6490 NPU (Hexagon HTP via FastRPC) of the Particle Tachyon as a Kubernetes
+# extended resource. A pod that requests the resource gets, without privileged mode:
+#   - the device node /dev/fastrpc-cdsp (rw)
+#   - a read-only bind mount of /usr/lib/dsp (DSP-side fastrpc_shell_3 from the board firmware)
+# ADSP_LIBRARY_PATH is set in the workload image (see npu-test/Dockerfile).
+#
+# The resource is advertised as nvidia.com/gpu: the AzureML InstanceType CRD accepts no other
+# accelerator resource name (see azureml/aml_gpu_instance.yaml). The Tachyon has no NVIDIA GPU, so the
+# name is free on this node. A plain (non-AzureML) pod requests it the same way.
+#
+# It can be allocated `count` times concurrently (several pods share the one HTP). 5 is the measured
+# maximum: the compute DSP has 11 FastRPC sessions and an ONNX Runtime process with QNN keeps 2 open.
+# The 6th process fails with "No session available" in dmesg. Run only one NPU process per pod.
+#
+# k3s-minimal-setup.sh labels the node and applies this file. By hand:
+#   kubectl label node <tachyon-node> accelerator=qualcomm-htp-v68
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: qnn-device-plugin
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: qnn-device-plugin
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qnn-device-plugin
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: qnn-device-plugin
+    spec:
+      nodeSelector:
+        accelerator: qualcomm-htp-v68
+      automountServiceAccountToken: false
+      priorityClassName: system-node-critical
+      tolerations:
+        - operator: Exists
+          effect: NoExecute
+        - operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: npu-as-nvidia-gpu
+          image: squat/generic-device-plugin:0ae0011   # multi-arch (arm64), built 2026-11-23
+          args:
+            - --domain
+            - nvidia.com
+            - --device
+            - |
+              name: gpu
+              groups:
+                - count: 5
+                  paths:
+                    - path: /dev/fastrpc-cdsp
+                      type: Device
+                      permissions: rw
+                    - path: /usr/lib/dsp
+                      type: Mount
+                      readOnly: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 32Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: device-plugin
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: dev
+              mountPath: /dev
+            - name: dsp
+              mountPath: /usr/lib/dsp     # the plugin checks that the Mount path exists
+              readOnly: true
+      volumes:
+        - name: device-plugin
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: dev
+          hostPath:
+            path: /dev
+        - name: dsp
+          hostPath:
+            path: /usr/lib/dsp
+            type: Directory

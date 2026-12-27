@@ -1,0 +1,19 @@
+$schema: https://azuremlschemas.azureedge.net/latest/kubernetesOnlineDeployment.schema.json
+name: qnn
+type: kubernetes
+endpoint_name: yolov5-qnn
+model: azureml:lego-yolov5-qnn@latest
+environment:
+  name: arm-yolo-env-qnn
+  version: 1
+  image: localhost:5000/arm-yolo-env-qnn:1   # local registry of the board
+code_configuration:
+  code: ../
+  scoring_script: scoring_arm_yolov5_qnn.py
+instance_type: gpuinstancetype   # the device plugin publishes the NPU as nvidia.com/gpu
+# "instance_count" is ignored here, AzureML uses the min and max values of the autoscaler.
+# 4 instances serve about 30 pictures/s with 4 parallel requests on the Tachyon. The NPU has 5 slots.
+scale_settings:
+  type: target_utilization
+  min_instances: 4
+  max_instances: 4

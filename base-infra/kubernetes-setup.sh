@@ -1,4 +1,5 @@
-if [ -z ${K8sVersion+x} ]; then K8sVersion="v1.28"; fi
+if [ -z ${K8sVersion+x} ]; then K8sVersion="v1.37"; fi
+if [ -z ${CalicoVersion+x} ]; then CalicoVersion="v3.28.0"; fi
 if [ -z ${PodCIDR+x} ]; then PodCIDR="172.16.0.0/16"; fi
 if [ -z ${ServiceCIDR+x} ]; then ServiceCIDR="172.17.0.0/16"; fi
 if [ -z ${IngressRange+x} ]; then IngressRange="192.168.0.191-192.168.0.199"; fi
@@ -157,9 +158,9 @@ kubectl taint nodes --all node-role.kubernetes.io/control-plane-
 kubectl label nodes --all node.kubernetes.io/exclude-from-external-load-balancers-
 
 # Configre Calico as network plugin
-kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/tigera-operator.yaml
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/{$CalicoVersion}/manifests/tigera-operator.yaml
 
-curl https://raw.githubusercontent.com/projectcalico/calico/v3.28.0/manifests/custom-resources.yaml -s -o /tmp/custom-resources.yaml
+curl https://raw.githubusercontent.com/projectcalico/calico/{$CalicoVersion}/manifests/custom-resources.yaml -s -o /tmp/custom-resources.yaml
 sed -i "s+192.168.0.0/16+$PodCIDR+g" /tmp/custom-resources.yaml
 sed -i "s+blockSize: 26+blockSize: 24+g" /tmp/custom-resources.yaml
 kubectl create -f /tmp/custom-resources.yaml

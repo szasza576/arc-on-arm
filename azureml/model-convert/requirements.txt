@@ -1,0 +1,6 @@
+onnx==1.24.0
+onnxruntime==1.24.2
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+mlflow==3.18.0
+azureml-mlflow==1.62.0.post7

@@ -10,7 +10,7 @@ from azureml.contrib.services.aml_response import AMLResponse
 import onnxruntime
 import onnxruntime_qnn
 
-# The box decoding is cut from the NPU model (see model-register/convert-qnn.py), hence it runs here.
+# The box decoding is cut from the NPU model (see model-convert/convert_qnn.py, preset yolov5), hence it runs here.
 # Standard YOLOv5 anchors (w, h) for the strides 8, 16 and 32.
 ANCHORS = np.array([
     [[10, 13], [16, 30], [33, 23]],

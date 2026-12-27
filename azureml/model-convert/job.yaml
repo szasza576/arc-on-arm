@@ -1,0 +1,27 @@
+# Runbook 2 (generic): converts any computer vision ONNX model to a QNN QDQ model on serverless CPU.
+# Set the inputs with --set, e.g. inputs.onnx_model.path=azureml:my-model@latest inputs.preset=yolov5
+$schema: https://azuremlschemas.azureedge.net/latest/commandJob.schema.json
+type: command
+experiment_name: qnn-convert
+code: .
+command: >-
+  pip install --quiet --no-cache-dir -r requirements.txt &&
+  python convert_qnn.py --model ${{inputs.onnx_model}} --images ${{inputs.calibration_data}}
+  --preset ${{inputs.preset}} --output ${{outputs.model}}
+inputs:
+  onnx_model:
+    type: custom_model
+    path: azureml:REPLACE_ME@latest
+  calibration_data:
+    type: uri_folder
+    path: azureml:REPLACE_ME@latest
+  preset: none             # yolov5, anomaly or none
+outputs:
+  model:
+    type: custom_model
+environment:
+  image: python:3.12-slim
+resources:
+  instance_type: Standard_E4s_v3
+limits:
+  timeout: 3600

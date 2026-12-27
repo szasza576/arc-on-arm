@@ -11,4 +11,9 @@ code_configuration:
   code: ../
   scoring_script: scoring_arm_yolov5_qnn.py
 instance_type: gpuinstancetype   # the device plugin publishes the NPU as nvidia.com/gpu
-instance_count: 1
+# "instance_count" is ignored here, AzureML uses the min and max values of the autoscaler.
+# 4 instances serve about 30 pictures/s with 4 parallel requests on the Tachyon. The NPU has 5 slots.
+scale_settings:
+  type: target_utilization
+  min_instances: 4
+  max_instances: 4

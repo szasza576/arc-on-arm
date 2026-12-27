@@ -5,12 +5,12 @@
 # ADSP_LIBRARY_PATH is set in the workload image (see npu-test/Dockerfile).
 #
 # The resource is advertised as nvidia.com/gpu: the AzureML InstanceType CRD accepts no other
-# accelerator resource name (see azureml/aml_gpu_instance.yaml in arc-on-arm). The Tachyon has no NVIDIA GPU, so the
+# accelerator resource name (see azureml/aml_gpu_instance.yaml). The Tachyon has no NVIDIA GPU, so the
 # name is free on this node. A plain (non-AzureML) pod requests it the same way.
 #
 # It can be allocated `count` times concurrently (several pods share the one HTP).
 #
-# kubernetes-setup.sh labels the node and applies this file. By hand:
+# k3s-minimal-setup.sh labels the node and applies this file. By hand:
 #   kubectl label node <tachyon-node> accelerator=qualcomm-htp-v68
 apiVersion: apps/v1
 kind: DaemonSet

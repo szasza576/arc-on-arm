@@ -5,8 +5,8 @@
 #
 # Run nvme-storage-setup.sh first to keep the images, the cluster data and the swap file on the SSD.
 #
-# Usage: sudo bash ./kubernetes-setup.sh
-# Every variable can be overridden: sudo SwapSize=8G bash ./kubernetes-setup.sh
+# Usage: curl -sL https://raw.githubusercontent.com/szasza576/arc-on-arm/main/base-infra/k3s-minimal-setup.sh | sudo bash
+# Every variable can be overridden: curl -sL ... | sudo SwapSize=8G bash
 
 set -euo pipefail
 
@@ -16,8 +16,9 @@ if [ -z ${PodCIDR+x} ]; then PodCIDR="172.18.0.0/16"; fi
 if [ -z ${ServiceCIDR+x} ]; then ServiceCIDR="172.19.0.0/16"; fi
 if [ -z ${SwapSize+x} ]; then SwapSize="16G"; fi                               # "0" = no swap
 if [ -z ${SwapFile+x} ]; then SwapFile="/var/lib/containerd/swapfile"; fi      # on the NVMe SSD
+# The device plugin manifest is downloaded from here. Change "main" to use another branch.
+if [ -z ${RepoUrl+x} ]; then RepoUrl="https://raw.githubusercontent.com/szasza576/arc-on-arm/main"; fi
 
-ScriptDir="$(cd "$(dirname "$0")" && pwd)"
 if [ -z "${SUDO_USER:-}" ]; then echo "Run this script with sudo as a normal user." >&2; exit 1; fi
 
 
@@ -118,7 +119,7 @@ systemctl enable npu-start.service
 systemctl restart npu-start.service || echo "WARNING: the NPU is not available, see: journalctl -u npu-start" >&2
 
 kubectl label node --all accelerator=qualcomm-htp-v68 --overwrite
-kubectl apply -f "$ScriptDir/qnn-device-plugin.yaml"
+kubectl apply -f "$RepoUrl/base-infra/qnn-device-plugin.yaml"
 kubectl -n kube-system rollout status daemonset/qnn-device-plugin --timeout=300s
 
 kubectl get nodes -o wide

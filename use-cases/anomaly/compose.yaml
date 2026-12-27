@@ -1,0 +1,58 @@
+# Usage on the board, see the README about the key: EDGE_ENDPOINT_KEY=... docker compose up --build
+# Don't run it together with ../common, both use the camera and the same ports.
+services:
+  mediamtx:
+    image: bluenviron/mediamtx:1.23.0
+    network_mode: host      # WebRTC needs the real address of the board
+    volumes:
+      - ../common/mediamtx.yml:/mediamtx.yml:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    restart: unless-stopped
+
+  anomaly:
+    build:
+      context: .
+      additional_contexts:
+        common: ../common
+    image: edge-anomaly:latest
+    network_mode: host      # the web page is on port 8080, only the board itself can publish to MediaMTX
+    depends_on: [mediamtx]
+    devices:
+      - ${CAMERA:-/dev/video2}:/dev/video-camera
+      - ${ENCODER:-/dev/video1}:/dev/video-encoder
+      - ${HAT_SERIAL:-/dev/ttyHS2}:/dev/legohat-serial
+    group_add:              # owner groups on Ubuntu
+      - "${VIDEO_GID:-44}"      # /dev/video*
+      - "${DIALOUT_GID:-20}"    # /dev/ttyHS2
+    volumes:
+      - ./media:/media:ro   # test pictures and videos, EDGE_SOURCE=/media/test.jpg
+    environment:
+      EDGE_SOURCE: ${EDGE_SOURCE:-/dev/video-camera}
+      EDGE_ENCODER_DEVICE: /dev/video-encoder
+      EDGE_ENDPOINT_URL: ${EDGE_ENDPOINT_URL:-http://127.0.0.1/api/v1/endpoint/lego-anomaly/score}
+      EDGE_ENDPOINT_KEY:     # from the shell, don't write it to a file
+      # These are taken from the shell or from an .env file, see "python -m anomaly_app --help"
+      EDGE_WEB_PORT:
+      EDGE_BELT_DRIVER:
+      EDGE_BELT_SERIAL:
+      EDGE_BELT_SPEED:
+      EDGE_TRACK_DIRECTION:
+      EDGE_TRACK_MIN_HITS:
+      EDGE_WIDTH:
+      EDGE_HEIGHT:
+      EDGE_FPS:
+      EDGE_EXPOSURE_MS:
+      EDGE_GAIN:
+      EDGE_BITRATE:
+      EDGE_WORKERS:
+      EDGE_VIDEO_DELAY:
+      EDGE_CONFIDENCE:
+      EDGE_IOU:
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    init: true
+    stop_grace_period: 10s  # the motors are stopped at the exit
+    restart: unless-stopped

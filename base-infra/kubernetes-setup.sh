@@ -1,5 +1,5 @@
 if [ -z ${K8sVersion+x} ]; then K8sVersion="v1.37"; fi
-if [ -z ${CalicoVersion+x} ]; then CalicoVersion="v3.28.0"; fi
+if [ -z ${CalicoVersion+x} ]; then CalicoVersion="v3.33.1"; fi
 if [ -z ${PodCIDR+x} ]; then PodCIDR="172.16.0.0/16"; fi
 if [ -z ${ServiceCIDR+x} ]; then ServiceCIDR="172.17.0.0/16"; fi
 if [ -z ${IngressRange+x} ]; then IngressRange="192.168.0.191-192.168.0.199"; fi
@@ -158,6 +158,8 @@ kubectl taint nodes --all node-role.kubernetes.io/control-plane-
 kubectl label nodes --all node.kubernetes.io/exclude-from-external-load-balancers-
 
 # Configre Calico as network plugin
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/${CalicoVersion}/manifests/operator-crds.yaml
+kubectl wait --for=condition=Established crd --all --timeout=60s
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/${CalicoVersion}/manifests/tigera-operator.yaml
 
 curl https://raw.githubusercontent.com/projectcalico/calico/${CalicoVersion}/manifests/custom-resources.yaml -s -o /tmp/custom-resources.yaml

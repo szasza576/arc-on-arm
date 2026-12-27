@@ -76,7 +76,25 @@ Measurements (fill in one row per run; the metrics are in MLflow and in `metrics
 
 ## Directory structure
 
-<!-- [B] The layout and the answer on the shared vs use-case code (SPEC.md section 5). -->
+```text
+use-cases/
+  common/            shared by every use case
+    edge_video/      camera, endpoint client, H.264 stream, control thread, web server
+    legohat.py       the conveyor belt on the Build HAT
+  anomaly/
+    anomaly_app/     the edge app: __main__.py, tracker.py, page.html
+    azureml/         training, quantization, scoring and deployment
+    tests/           tests of the edge app
+    blender/, data/  digital twin and rendered training pictures
+    Dockerfile, compose.yaml, requirements.txt
+azureml/model-convert/   generic ONNX to QNN converter
+```
+
+How is the common part shared, while each use case keeps its own web page and LEGO control?
+- **Shared once** in `use-cases/common`. A use case never copies this code.
+- **Per use case** there is a Python package which plugs its settings, its `Controller`, its drawer and its web page into the shared pipeline, see the [common README](../common/README.md#build-a-use-case-on-it).
+- **Container:** the Dockerfile of the use case gets the common code through a named build context (`additional_contexts` in compose.yaml), so one `docker compose up --build` builds everything.
+- The endpoint answers in the YOLOv5 format, so the shared endpoint client reads the anomaly boxes too.
 
 ## 1. Export the training pictures from Blender
 
@@ -180,7 +198,90 @@ A changed `instance_type` needs delete and create. The first start of each insta
 
 ## 6. Run the processing program
 
-<!-- [B] SPEC.md section 7: wiring of the LEGO HAT, run on the board, test picture, web page, settings, tests. -->
+The app draws the defects in red on the live video, counts them and starts and stops the belt. A defect is followed while it passes the camera and counted once. The belt is treated as an endless stream of new products, so a broken product is counted on every lap. The belt does not depend on the model: it runs from Start until Stop, the exit of the app or a HAT error.
+
+### Wiring of the LEGO HAT
+
+The Raspberry Pi Build HAT has its own 8 V supply and is wired to the 40-pin header of the Tachyon (not stacked). The motors of the belt are on port A and B, facing each other, so B turns with the opposite speed of A.
+
+| Build HAT | Header pin | Linux |
+|---|---|---|
+| TX (board to HAT) | 8 | `/dev/ttyHS2` |
+| RX (HAT to board) | 10 | `/dev/ttyHS2` |
+| GND | 9 | - |
+
+The reset line is not used.
+
+### Run it on the Tachyon
+
+The [common](../common/README.md) stack uses the same camera and ports, so stop it first (`docker compose down` in `use-cases/common`).
+
+```bash
+# On the board, one time
+git clone https://github.com/szasza576/arc-on-arm.git
+cd arc-on-arm/use-cases/anomaly
+docker compose build
+
+# On the machine where you use the Azure CLI
+ENDPOINT="--resource-group arc-on-arm --workspace-name arconarm --name lego-anomaly"
+{
+  az ml online-endpoint get-credentials $ENDPOINT --query primaryKey -o tsv
+  az ml online-endpoint show $ENDPOINT --query scoring_uri -o tsv
+} | ssh particle@<board IP> 'read -r EDGE_ENDPOINT_KEY; read -r EDGE_ENDPOINT_URL
+  export EDGE_ENDPOINT_KEY EDGE_ENDPOINT_URL
+  cd arc-on-arm/use-cases/anomaly && docker compose up -d --build'
+```
+
+`docker compose stop` stops the motors and keeps the key for `docker compose start`. If the container is killed hard or the board loses power, then the motors keep their last speed.
+
+**Test picture:** copy it to `use-cases/anomaly/media/` on the board and write `EDGE_SOURCE=/media/test.jpg` before `docker compose up` in the command above. The found defects appear in red on the video.
+
+**Without the belt:** set `EDGE_BELT_DRIVER=none` (no belt control) or `fake` (the buttons work, nothing moves) the same way.
+
+### Web page
+
+Open `http://<board IP>:8080`. It shows the video, the number of defects with a Reset button, the state of the belt, its speed and the Start and Stop buttons. There is no password: anybody on the network can use it.
+
+| Request | Body | Meaning |
+|---|---|---|
+| `GET /api/status` | - | `{"defects": 3, "since": "...", "belt": {"state": "running", "speed": 30, "error": null}}` |
+| `POST /api/reset` | `{}` | counter to 0, a defect in view is not counted again |
+| `POST /api/start` | `{}` or `{"speed": 40}` | starts the belt or changes its speed |
+| `POST /api/stop` | `{}` | stops the belt |
+
+### Settings
+
+The [settings of the common pipeline](../common/README.md#settings) work here too, e.g. `EDGE_FPS` is 24 by default. The app adds these:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EDGE_ENDPOINT_URL` | `.../endpoint/lego-anomaly/score` | Scoring address (the default comes from compose.yaml) |
+| `EDGE_ENDPOINT_KEY` | - | Key of the endpoint, from the shell only |
+| `EDGE_WEB_PORT` | 8080 | Port of the web page |
+| `EDGE_BELT_DRIVER` | `buildhat` | `buildhat`, `fake` or `none` |
+| `EDGE_BELT_SERIAL` | `/dev/legohat-serial` | Serial device of the HAT in the container |
+| `EDGE_BELT_SPEED` | 30 | Default speed, -100..100, the sign is the direction |
+| `EDGE_TRACK_DIRECTION` | -1 | Movement of the belt in the picture: -1 right to left, 1 left to right |
+| `EDGE_TRACK_MIN_HITS` | 3 | Number of pictures which are needed to count a defect |
+
+The devices of the board can be changed with `CAMERA` (`/dev/video2`), `ENCODER` (`/dev/video1`) and `HAT_SERIAL` (`/dev/ttyHS2`), their groups with `VIDEO_GID` (44) and `DIALOUT_GID` (20).
+
+### Tests
+
+They need neither the board nor a camera, endpoint or Build HAT. The browser test is skipped without Playwright and Chromium.
+
+```bash
+pip install numpy opencv-python-headless pytest playwright
+python -m pytest tests
+```
+
+To try the whole app on any machine which has FFmpeg, start the stub endpoint (it takes the strongly red areas as defects) and give the app a video. The video output needs MediaMTX too, the counter works without it.
+
+```bash
+python tests/fake_endpoint.py 8000 &
+PYTHONPATH=../common EDGE_ENDPOINT_KEY=test python -m anomaly_app --source video.mp4 --encoder software \
+  --endpoint-url http://127.0.0.1:8000/score --belt-driver fake
+```
 
 ## Retrain with real camera pictures
 
@@ -198,4 +299,13 @@ The renders are not camera pictures. After the assembly: save 150–300 camera p
 
 ### Edge app and the LEGO HAT
 
-<!-- [B] -->
+`docker compose logs -f anomaly` shows the log, the statistics are explained in the [common README](../common/README.md#statistics).
+
+| Problem | What to do |
+|---|---|
+| The belt is in `error` | The page shows the message. Check the 8 V supply and the wiring of the HAT and the motors on port A and B, then `docker compose restart anomaly` |
+| The belt stays `connecting` | Power cycle the HAT (its firmware is in RAM), then restart the app |
+| `Permission denied` on the serial port | Set `DIALOUT_GID` to the group of `ls -ln /dev/ttyHS2` |
+| The belt runs the wrong way | Use a negative speed |
+| A passing defect is counted several times or not at all | Check `EDGE_TRACK_DIRECTION` against the movement in the video |
+| No red boxes at all | The log says `the endpoint does not work: ...`, `HTTP 403` is a wrong key |

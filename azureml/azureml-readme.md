@@ -1,5 +1,9 @@
 # AzureML extension
 
+> **Status (extension version 1.1.119, December 2026):** the stock extension starts on ARM64 without the relayserver rebuild and without the patchers if the [QEMU emulator](../README.md#qemu-emulator) is deployed. Prometheus and kube-state-metrics have native ARM64 images now. The other AzureML components are still x86-64 only and run in QEMU. Model deployment is not tested with this version yet, so the storage patcher may still be needed.
+>
+> Skip the next two sections and go to [Deploy Azure ML extension](#deploy-azure-ml-extension). They are kept for older versions.
+
 ## Rebuild relayserver
 The relayserver component uses a C# code and hence that container shall be rebuilt with ARM64 specific .NET framework.
 
@@ -20,7 +24,14 @@ kubectl apply -f https://raw.githubusercontent.com/szasza576/arc-on-arm/main/azu
 ## Deploy Azure ML extension
 Now you can deploy the Azure ML extension as written in the documentation.
 
-You can use the portal and add the extension (deploy only the Prometheus and the Volcano components) or you can use the following Azure CLI command:
+Register the necessary resource providers. Shall run only once per subscription.
+```powershell
+az provider register --namespace Microsoft.KubernetesConfiguration --wait
+az provider register --namespace Microsoft.MachineLearningServices --wait
+az provider register --namespace Microsoft.Relay --wait
+```
+
+You can use the portal and add the extension or you can use the following Azure CLI command. Only the inference is enabled, the training isn't needed on the board:
 ```powershell
 $ResourceGroup="arc-on-arm"
 $Location="westeurope"
@@ -32,14 +43,20 @@ az k8s-extension create `
   --cluster-name $ClusterName `
   --resource-group $ResourceGroup `
   --extension-type Microsoft.AzureML.Kubernetes `
-  --config enableTraining=True `
-           enableInference=True `
+  --config enableInference=True `
            inferenceRouterServiceType=LoadBalancer `
            allowInsecureConnections=True `
            inferenceLoadBalancerHA=False `
   --cluster-type connectedClusters  `
   --scope cluster
 ```
+
+The deployment takes about 6-10 minutes. Check the pods with `kubectl get pods -n azureml`. All of them shall be Running, only the healthcheck is Completed.
+
+These errors are normal during the installation:
+- `healthcheck`: `E45006 Failed to validate or update instancetype` and `azureml-fe not found`. It runs before the components are installed.
+- `healthcheck`: `Failed to refresh logging info` and Kusto errors. It can't upload its own logs to Microsoft.
+- `inference-operator-controller-manager`: a few restarts until the `azureml-fe` service gets its LoadBalancer IP.
 
 ## Attach the cluster to the AzureML workspace
 This steps requires an already deployed AzureML workspace. You shall deploy it before proceeding here.

@@ -31,6 +31,11 @@ class LatestResult:
                 self._result = result
                 self._condition.notify_all()
 
+    def recent(self, max_age: float) -> Result | None:
+        with self._condition:
+            result = self._result
+        return result if result and time.monotonic() - result.captured_at <= max_age else None
+
     def wait_newer(self, sequence: int, timeout: float) -> Result | None:
         with self._condition:
             found = self._condition.wait_for(lambda: self._result and self._result.sequence > sequence, timeout)

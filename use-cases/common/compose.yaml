@@ -1,4 +1,4 @@
-# Usage on the board: MODEL_DIR=/path/to/model docker compose up --build
+# Usage on the board, see the README about the key: EDGE_ENDPOINT_KEY=... docker compose up --build
 services:
   mediamtx:
     image: bluenviron/mediamtx:1.23.0
@@ -18,14 +18,13 @@ services:
     devices:
       - ${CAMERA:-/dev/video2}:/dev/video-camera
       - ${ENCODER:-/dev/video1}:/dev/video-encoder
-      - /dev/fastrpc-cdsp
-    volumes:
-      - ${MODEL_DIR:?set MODEL_DIR to the directory of model.qdq.onnx}:/model:ro
-      - /usr/lib/dsp:/usr/lib/dsp:ro
+    group_add: ["${VIDEO_GID:-44}"]      # owner group of /dev/video*, 44 on Ubuntu
     environment:
       EDGE_SOURCE: /dev/video-camera
       EDGE_ENCODER_DEVICE: /dev/video-encoder
+      EDGE_ENDPOINT_KEY:     # from the shell, don't write it to a file
       # These are taken from the shell or from an .env file, see "python -m edge_video --help"
+      EDGE_ENDPOINT_URL:
       EDGE_WIDTH:
       EDGE_HEIGHT:
       EDGE_FPS:
@@ -33,10 +32,11 @@ services:
       EDGE_GAIN:
       EDGE_BITRATE:
       EDGE_WORKERS:
+      EDGE_VIDEO_DELAY:
       EDGE_CONFIDENCE:
       EDGE_IOU:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 1536m
+    mem_limit: 768m
     init: true
     restart: unless-stopped

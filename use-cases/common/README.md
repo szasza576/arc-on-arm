@@ -1,11 +1,13 @@
 # Common video pipeline
 
-The shared base of the use cases. It reads a USB camera, runs the YOLOv5 model on the NPU of the Tachyon, draws a box around the objects and publishes the result as an H.264 video. The detections also go to a control thread, where a use case can drive its motors.
+The shared base of the use cases. It reads a USB camera, sends the pictures to the Azure ML endpoint of the board over its REST API, draws a box around the objects and publishes the result as an H.264 video. The detections also go to a control thread, where a use case can drive its motors.
 
 ```mermaid
 flowchart LR
-    camera[USB camera] --> workers["Worker threads<br/>decode, NPU, draw"]
-    workers --> output["Output thread<br/>hardware H.264 encoder"]
+    camera[USB camera] -->|numbered pictures| output["Output thread<br/>draw, hardware H.264 encoder"]
+    camera --> workers["4 worker threads"]
+    workers <-->|REST| endpoint["Azure ML endpoint<br/>4 instances on the NPU"]
+    workers -->|boxes| output
     output --> mediamtx[MediaMTX]
     mediamtx --> vlc[VLC, RTSP]
     mediamtx --> browser[Browser, WebRTC]
@@ -13,17 +15,32 @@ flowchart LR
     control -.-> motors[LEGO HAT, later]
 ```
 
-Every stage drops pictures if the next one is slow, so the delay doesn't grow. A slow or broken video output doesn't block the control thread.
+The requests run in parallel, so the answers can arrive late or in a different order. Hence:
+- The pictures are numbered and leave in the original order, each one 250 ms after it was taken (`EDGE_VIDEO_DELAY`).
+- If the answer is not there until then, or all instances were busy, then the picture gets the boxes of the newest known result (maximum 0.5 s old). The video doesn't wait for it.
+- The control thread gets each result at once, without this delay. It never gets repeated boxes or a result which was overtaken by a newer one.
 
 # Run it on the Tachyon
 
-You need the [QNN image](../../azureml/arm-yolo-env-qnn/Dockerfile) in the local registry of the board, because it has the NPU libraries. The model directory shall contain `model.qdq.onnx`, `settings.json` and `labels.json`.
+You need the [endpoint](../../azureml/azureml-readme.md) running on the board. Query its address and key from Azure ML and pass them to the board. This way the key isn't written into a file by you, but Docker stores it in the settings of the container.
 
 ```bash
-cd use-cases/common
-export MODEL_DIR=/path/to/model
-docker compose up --build
+# On the board, one time
+git clone https://github.com/szasza576/arc-on-arm.git
+cd arc-on-arm/use-cases/common
+docker compose build
+
+# On the machine where you use the Azure CLI
+ENDPOINT="--resource-group arc-on-arm --workspace-name arconarm --name yolov5-qnn"
+{
+  az ml online-endpoint get-credentials $ENDPOINT --query primaryKey -o tsv
+  az ml online-endpoint show $ENDPOINT --query scoring_uri -o tsv
+} | ssh particle@<board IP> 'read -r EDGE_ENDPOINT_KEY; read -r EDGE_ENDPOINT_URL
+  export EDGE_ENDPOINT_KEY EDGE_ENDPOINT_URL
+  cd arc-on-arm/use-cases/common && EDGE_FPS=15 docker compose up -d'
 ```
+
+Use `docker compose stop` and `docker compose start` on the board to pause it, these keep the key. After `docker compose down` you have to pass the key again.
 
 Watch the video:
 - Browser: `http://<board IP>:8889/video`
@@ -42,13 +59,21 @@ Each setting is a command line option and an environment variable too (`--fps` i
 | `EDGE_EXPOSURE_MS` | 0 | Fixed exposure time in ms, 0 is automatic. It shall be shorter than the time of one frame |
 | `EDGE_GAIN` | -1 | Gain with fixed exposure (0-255), -1 leaves it unchanged |
 | `EDGE_BITRATE` | 4000000 | Video bitrate in bit/s |
-| `EDGE_WORKERS` | 3 | Number of pictures which are analysed in parallel |
-| `EDGE_CONFIDENCE` | 0 | Minimum score, 0 takes it from the settings of the model |
-| `EDGE_IOU` | 0.4 | Boxes with a bigger overlap than this are merged, 0 takes it from the settings of the model |
+| `EDGE_WORKERS` | 4 | Number of parallel requests. It shall be the same as the number of the instances, more would be refused |
+| `EDGE_VIDEO_DELAY` | 0.25 | Time between the capture and the output of a picture in seconds |
+| `EDGE_CONFIDENCE` | 0 | Drops the objects below this score. The endpoint has its own limit too |
+| `EDGE_IOU` | 0.4 | Boxes with a bigger overlap than this are merged, 0 turns it off |
 
 The Logitech C922 supports 5, 7.5, 10, 15, 20, 24, 30 and 60 fps in 720p MJPEG. Its automatic exposure lowers the frame rate in the dark by default (15 fps instead of 30), the pipeline turns this off.
 
 The program changes the settings of the camera and they stay so after the exit.
+
+# Statistics
+
+The program logs a line in every 10 seconds (`docker compose logs -f video`):
+- `captured`, `streamed`: frame rate of the camera and of the video. `lost` is the number of the pictures which are missing from the video.
+- `analysed`: how many pictures got an answer in a second, and the average response time.
+- `pictures without own boxes`: `busy` had no free instance, `late` got the answer after the video delay, `failed` got an error.
 
 # Add your own control
 
@@ -78,7 +103,7 @@ run(parse_args(), MyController())
 
 # Tests
 
-The tests need neither the board nor a camera:
+The tests need neither the board nor a camera nor the endpoint:
 
 ```bash
 pip install numpy opencv-python-headless pytest

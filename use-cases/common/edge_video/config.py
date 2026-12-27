@@ -31,17 +31,22 @@ def parse_args(argv=None) -> argparse.Namespace:
     add("gain", -1, "camera gain with fixed exposure (0-255), -1 leaves it unchanged", int)
     add("power-line", 50, "mains frequency against flickering light, Hz", int, choices=[0, 50, 60])
 
-    add("model-dir", "/model", "directory of model.qdq.onnx, settings.json and labels.json")
-    add("detector", "npu", "where the model runs; 'none' only streams the video", choices=["npu", "cpu", "none"])
-    add("workers", 3, "parallel inference threads", int)
-    add("confidence", 0.0, "minimum score, 0 takes it from settings.json", float)
-    add("iou", 0.4, "boxes with a bigger overlap are merged, 0 takes the limit from settings.json", float)
+    add("detector", "endpoint", "'endpoint' calls Azure ML, 'none' only streams the video", choices=["endpoint", "none"])
+    add("endpoint-url", "http://127.0.0.1/api/v1/endpoint/yolov5-qnn/score",
+        "scoring address of the endpoint, its key comes from the EDGE_ENDPOINT_KEY variable")
+    add("endpoint-timeout", 1.0, "give up a request after this many seconds", float)
+    add("endpoint-size", 640, "longer side of the picture that is sent, the input size of the model is enough", int)
+    add("workers", 4, "parallel requests, not more than the instances of the deployment", int)
+    add("confidence", 0.0, "drop the objects below this score, the endpoint has its own limit too", float)
+    add("iou", 0.4, "boxes with a bigger overlap are merged, 0 turns it off", float)
 
     add("encoder", "hardware", "H.264 encoder", choices=["hardware", "software"])
     add("encoder-device", "/dev/video1", "device of the hardware encoder")
     add("bitrate", 4_000_000, "video bitrate, bit/s", int)
     add("url", "rtsp://127.0.0.1:8554/video", "RTSP address where the video is published")
 
+    add("video-delay", 0.25, "time between the capture and the output of a picture, seconds; "
+        "a picture whose answer is slower gets the previous boxes", float)
     add("control-max-age", 0.5, "stop the actuators if the newest result is older, seconds", float)
     add("stats-interval", 10.0, "seconds between two statistics lines", float)
 
@@ -50,7 +55,10 @@ def parse_args(argv=None) -> argparse.Namespace:
         parser.error("width and height have to be even numbers, at least 16")
     if not 0 <= args.confidence < 1 or not 0 <= args.iou <= 1:
         parser.error("confidence and iou have to be between 0 and 1")
-    for name in ("fps", "workers", "bitrate", "control_max_age", "stats_interval"):
+    if args.video_delay < 0:
+        parser.error("video-delay can't be negative")
+    for name in ("fps", "workers", "endpoint_timeout", "endpoint_size", "bitrate",
+                 "control_max_age", "stats_interval"):
         if getattr(args, name) <= 0:
             parser.error(f"{name.replace('_', '-')} has to be positive")
     return args

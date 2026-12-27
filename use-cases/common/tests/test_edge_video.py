@@ -1,16 +1,28 @@
-"""Tests without camera, NPU and encoder. Run them in use-cases/common: python -m pytest"""
+"""Tests without camera, endpoint and encoder. Run them in use-cases/common: python -m pytest"""
 
+import base64
+import contextlib
 import ctypes
+import json
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import cv2
 import numpy as np
 import pytest
 
 from edge_video import v4l2
 from edge_video.config import parse_args
 from edge_video.control import Controller, ControlLoop, LatestResult, Result
-from edge_video.detector import Detection, decode, letterbox
+from edge_video.detector import (
+    Detection,
+    DetectorUnavailable,
+    EndpointDetector,
+    build_request,
+    open_detector,
+    parse_response,
+)
 from edge_video.pipeline import Pipeline, draw
 from edge_video.source import RateLimiter, choose_rate
 from edge_video.stream import HeaderRepeater, bgr_to_nv12
@@ -81,27 +93,82 @@ def test_stream_header_is_repeated():
 
 # ---------- detection ----------
 
-def empty_heads(classes=2):
-    return [np.full((1, 3, grid, grid, 5 + classes), -10, np.float32) for grid in (80, 40, 20)]
+def answer(*items):
+    return json.dumps([{"boxes": [
+        {"box": dict(zip(("topX", "topY", "bottomX", "bottomY"), box)), "label": "a", "score": score}
+        for score, box in items]}]).encode()
 
 
-def test_decode_maps_the_box_to_the_picture():
-    _, area = letterbox(np.zeros((720, 1280, 3), np.uint8), 640)
-    assert area == (0, 140, 640, 360)
-    heads = empty_heads()
-    # Middle head, stride 16, anchor 62x45: centre (328, 328) and twice the raw size is 62x45 at zero
-    heads[1][0, 1, 20, 20] = [0, 0, 0, 0, 4, -10, 4]
-    heads[1][0, 1, 20, 21] = [0, 0, 0, 0, 3, -10, 4]  # overlaps with the better one
-    found = decode(heads[::-1], area, ["a", "b"], 640, 0.3, 0.5)
-    assert len(found) == 1
-    assert found[0].label == "b"
-    assert found[0].score == pytest.approx(0.982, abs=0.001)
-    assert found[0].center == pytest.approx((328 / 640, (328 - 140) / 360), abs=0.001)
-    assert found[0].right - found[0].left == pytest.approx(62 / 640, abs=0.001)
+def test_request_has_a_small_picture():
+    body = json.loads(build_request(np.zeros((720, 1280, 3), np.uint8), 640))
+    jpeg = base64.b64decode(body["input_data"]["data"][0])
+    assert cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR).shape == (360, 640, 3)
 
 
-def test_decode_without_objects():
-    assert decode(empty_heads(), (0, 140, 640, 360), ["a", "b"], 640, 0.3, 0.5) == []
+def test_response_merges_the_inner_box():
+    # Real case: 43% overlap, the endpoint keeps both
+    body = answer((0.95, (0.348, 0.425, 0.431, 0.646)), (0.44, (0.365, 0.459, 0.422, 0.596)), (0.87, (0.5, 0.4, 0.6, 0.6)))
+    assert [item.score for item in parse_response(body, 0, 0.4)] == [0.95, 0.87]
+    assert len(parse_response(body, 0, 0)) == 3
+    assert len(parse_response(body, 0.9, 0.4)) == 1
+    assert parse_response(answer(), 0, 0.4) == []
+
+
+@pytest.fixture
+def endpoint():
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        replies, seen = [], []
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.seen.append((self.path, self.headers["Authorization"], self.client_address[1]))
+            status, body, delay = self.replies.pop(0)
+            time.sleep(delay)
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+        def handle(self):
+            with contextlib.suppress(ConnectionError):
+                super().handle()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield Handler, EndpointDetector(f"http://127.0.0.1:{server.server_port}/score", "secret", 0.3, 640, 0, 0.4)
+    server.shutdown()
+    server.server_close()
+
+
+def test_endpoint_call(endpoint):
+    handler, detector = endpoint
+    handler.replies += [(200, answer((0.9, (0.1, 0.2, 0.3, 0.4))), 0)] * 2
+    frame = np.zeros((72, 128, 3), np.uint8)
+    assert detector.detect(frame) == detector.detect(frame) == [Detection("a", 0.9, 0.1, 0.2, 0.3, 0.4)]
+    assert handler.seen[0][:2] == ("/score", "Bearer secret")
+    assert handler.seen[0] == handler.seen[1]  # the connection stays open
+
+
+@pytest.mark.parametrize("reply", [(429, b"", 0), (403, b"no", 0), (200, b"<html>", 0), (200, b"{}", 0), (200, b"[]", 1)])
+def test_endpoint_errors_are_temporary(endpoint, reply):
+    handler, detector = endpoint
+    handler.replies += [reply, (200, answer(), 0)]
+    frame = np.zeros((72, 128, 3), np.uint8)
+    with pytest.raises(DetectorUnavailable) as error:
+        detector.detect(frame)
+    assert "secret" not in str(error.value)
+    assert detector.detect(frame) == []
+
+
+def test_missing_key_is_refused(monkeypatch):
+    monkeypatch.delenv("EDGE_ENDPOINT_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="EDGE_ENDPOINT_KEY"):
+        open_detector(parse_args([]))
 
 
 def test_draw_at_the_edges():
@@ -214,7 +281,8 @@ class UnevenDetector:
 
 @pytest.fixture
 def pipeline():
-    args = parse_args(["--width", "64", "--height", "32", "--workers", "3", "--control-max-age", "0.3"])
+    args = parse_args(["--width", "64", "--height", "32", "--workers", "3", "--control-max-age", "0.3",
+                       "--video-delay", "0.1"])
     item = Pipeline(args, Recorder(), FakeSource(), UnevenDetector(), FakePublisher())
     thread = threading.Thread(target=item.run, daemon=True)
     thread.start()
@@ -244,10 +312,53 @@ def test_control_works_while_the_video_output_hangs(pipeline):
 def test_a_failing_detector_ends_the_program():
     class Broken:
         def detect(self, frame):
-            raise ValueError("NPU error")
+            raise ValueError("unexpected error")
 
     args = parse_args(["--width", "64", "--height", "32"])
     controller, publisher = Recorder(), FakePublisher()
-    with pytest.raises(ValueError, match="NPU error"):
+    with pytest.raises(ValueError, match="unexpected error"):
         Pipeline(args, controller, FakeSource(), Broken(), publisher).run()
     assert controller.stops == 1 and publisher.closed
+
+
+def test_video_goes_on_without_the_endpoint(pipeline):
+    controller = pipeline.control.controller
+    assert wait_for(lambda: controller.seen and pipeline.publisher.pictures)
+
+    def fail(frame):
+        raise DetectorUnavailable("HTTP 503")
+
+    working, pipeline.detector.detect = pipeline.detector.detect, fail
+    assert wait_for(lambda: controller.stops == 1)  # the motors stop
+    before = len(pipeline.publisher.pictures)
+    assert wait_for(lambda: len(pipeline.publisher.pictures) > before + 10)  # the video does not
+    seen = len(controller.seen)
+    pipeline.detector.detect = working
+    assert wait_for(lambda: len(controller.seen) > seen)
+
+
+def test_late_and_missing_answers_do_not_hold_up_the_video(monkeypatch):
+    """Every picture goes out in order. The ones without an own answer get the boxes of an earlier one."""
+    drawn = []
+    monkeypatch.setattr("edge_video.pipeline.draw", lambda frame, found: drawn.append((int(frame[0, 0, 0]), len(found))))
+
+    class Stuck:
+        def detect(self, frame):
+            number = int(frame[0, 0, 0])
+            time.sleep(1 if number == 10 else 0.03)  # number 10 is very late
+            if number == 15:
+                raise DetectorUnavailable("HTTP 429")
+            return [Detection("a", 0.9, 0.4, 0.4, 0.6, 0.6)]
+
+    args = parse_args(["--width", "64", "--height", "32", "--workers", "4", "--fps", "50", "--video-delay", "0.15"])
+    publisher = FakePublisher()
+    item = Pipeline(args, Recorder(), FakeSource(), Stuck(), publisher)
+    thread = threading.Thread(target=item.run, daemon=True)
+    thread.start()
+    assert wait_for(lambda: len(drawn) >= 40)
+    item.stopping.set()
+    thread.join(10)
+    assert [number for number, _ in drawn[:40]] == list(range(1, 41))
+    assert all(count == 1 for _, count in drawn[:40])
+    seen = item.control.controller.seen
+    assert seen == sorted(seen) and 9 not in seen  # the late answer is too old for the control

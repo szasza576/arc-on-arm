@@ -10,5 +10,5 @@ environment:
 code_configuration:
   code: ../
   scoring_script: scoring_arm_yolov5_qnn.py
-instance_type: gpuinstancetype   # the device plugin of arc-on-tachyon publishes the NPU as nvidia.com/gpu
+instance_type: gpuinstancetype   # the device plugin publishes the NPU as nvidia.com/gpu
 instance_count: 1

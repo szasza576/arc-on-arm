@@ -96,11 +96,11 @@ sudo apt install -y curl
 curl -sL https://raw.githubusercontent.com/szasza576/arc-on-arm/master/base-infra/k3s-minimal-setup.sh | sudo bash
 ```
 
-The [script](base-infra/kubernetes-setup.sh) installs a minimal single node K3s with its bundled components only: Flannel, ServiceLB (LoadBalancer), local-storage and metrics-server. Traefik is disabled, so there is no ingress controller: publish the services with `type: LoadBalancer`, each on its own port of the board. It also creates a swap file on the SSD and installs the NPU device plugin.
+The [K3s script](base-infra/k3s-minimal-setup.sh) installs a minimal single node K3s with its bundled components only: Flannel, ServiceLB (LoadBalancer), local-storage and metrics-server. Traefik is disabled, so there is no ingress controller: publish the services with `type: LoadBalancer`, each on its own port of the board. It also creates a swap file on the SSD and installs the NPU device plugin.
 
 The script copies the kubeconfig to `~/.kube/config` and sets `KUBECONFIG` in `~/.bashrc`. Log out and in again after the first run, then `kubectl` works without `sudo`.
 
-Optionally you can change the following variables, for example `sudo SwapSize=8G bash ./k3s-minimal-setup.sh`:
+Optionally you can change the following variables, for example `curl -sL <URL of the script> | sudo SwapSize=8G bash`:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -109,10 +109,13 @@ Optionally you can change the following variables, for example `sudo SwapSize=8G
 | `ServiceCIDR` | `172.19.0.0/16` | Service network |
 | `SwapSize` | `16G` | Swap file size, `0` = no swap |
 | `SwapFile` | `/var/lib/containerd/swapfile` | Location of the swap file |
+| `RepoUrl` | `https://raw.githubusercontent.com/szasza576/arc-on-arm/main` | Source of the device plugin manifest, change it to use another branch |
 
 To change `PodCIDR` or `ServiceCIDR` of an existing cluster, remove it first with `k3s-uninstall.sh`. This deletes the cluster and its volumes.
 
-Copy the kubeconfig file to your management computer.
+Copy the kubeconfig file (`~/.kube/config`) to your management computer. In case of K3s replace `127.0.0.1` in the copy with the LAN address of the board. Give the board a fixed address, because the server certificate contains it. If the address changes then run the script again.
+
+K3s renews the client certificate about once a year and does not update `~/.kube/config`: run the script again if it expires.
 
 ## NPU
 Using a special hardware accelerator requires Kubernetes to attach the device to the container. This can be resolved by a "device plugin". The [device plugin](base-infra/qnn-device-plugin.yaml) gives the NPU to the pods without privileged mode. Request it like this:
@@ -121,9 +124,21 @@ resources:
   limits:
     nvidia.com/gpu: 1
 ```
-The name is not a mistake: the instance types of Azure ML accept only `nvidia.com/gpu` as accelerator and the Tachyon has no NVIDIA GPU. Up to 4 pods can share the NPU. The matching Azure ML instance type is [aml_gpu_instance.yaml](https://github.com/szasza576/arc-on-arm/blob/main/azureml/aml_gpu_instance.yaml) in the arc-on-arm repo; it can be applied once the Azure ML extension is installed.
+The name is not a mistake: the instance types of Azure ML accept only `nvidia.com/gpu` as accelerator and the Tachyon has no NVIDIA GPU. Up to 4 pods can share the NPU. The matching Azure ML instance type is [aml_gpu_instance.yaml](azureml/aml_gpu_instance.yaml); it can be applied once the Azure ML extension is installed.
 
 The NPU (Hexagon HTP v68) runs only models with static shapes, quantized to 8 or 16 bit.
+
+### Test the NPU
+Build the [test image](base-infra/npu-test/Dockerfile) (ONNX Runtime with the Qualcomm QNN Execution Provider), import it to K3s and run it on the board:
+```bash
+sudo docker build -t npu-test:latest https://github.com/szasza576/arc-on-arm.git#main:base-infra/npu-test
+sudo docker save npu-test:latest | sudo k3s ctr images import -
+kubectl apply -f https://raw.githubusercontent.com/szasza576/arc-on-arm/main/base-infra/npu-test/npu-test.yaml
+kubectl wait --for=condition=complete job/npu-test --timeout=180s
+kubectl logs job/npu-test
+kubectl delete job npu-test
+```
+The end of the log shall be `OK: the model ran on the NPU`.
 
 ## Azure setup and Arc connectivity
 Attaching the node with Arc is easy as ARM is supported by Arc so this is just following the [documentation](https://learn.microsoft.com/en-us/azure/azure-arc/kubernetes/system-requirements).
@@ -184,6 +199,12 @@ sudo reboot
 ```
 
 # Troubleshoot
+## Insufficient nvidia.com/gpu on the Tachyon
+If the pods are Pending with this message then check that `/dev/fastrpc-cdsp` exists. Sometimes the kernel can't start the compute DSP at boot. The `npu-start` service retries it, see `journalctl -u npu-start`.
+
+## Permission denied for /etc/rancher/k3s/k3s.yaml
+`KUBECONFIG` is not set. Log out and in again, or run `export KUBECONFIG=~/.kube/config` (also needed in scripts started by cron or systemd).
+
 ## Dead Kubernetes after restart
 Despite of disabling the swap service, it comes back sometimes. Kubelet doesn't start if the swap is active.
 

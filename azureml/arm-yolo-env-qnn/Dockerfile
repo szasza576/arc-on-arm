@@ -1,7 +1,7 @@
 # AzureML inference environment for the Qualcomm NPU (ONNX Runtime + QNN Execution Provider).
 # Tested on Particle Tachyon (QCM6490, Hexagon HTP v68). Build it on the ARM board.
 #
-# The container needs these from the host, the NPU device plugin of arc-on-tachyon provides them:
+# The container needs these from the host, the NPU device plugin (base-infra/qnn-device-plugin.yaml) provides them:
 #   /dev/fastrpc-cdsp        channel to the NPU
 #   /usr/lib/dsp (ro)        DSP firmware files of the board
 #

@@ -111,7 +111,7 @@ sudo k3s ctr -n k8s.io images tag $IMAGE@$DIGEST $IMAGE:20250602
 The tag belongs to extension version 1.1.119. You can check the tag in use with `kubectl get cm inferenceoperator-config -n azureml -o yaml`. Repeat the commands if Kubernetes removes the image (e.g. the disk is full).
 
 ## Deploy a model to the Qualcomm NPU
-This example runs a YOLOv5 model on the NPU of a Particle Tachyon. The device plugin of [arc-on-tachyon](https://github.com/szasza576/arc-on-tachyon) shall be deployed first.
+This example runs a YOLOv5 model on the NPU of a Particle Tachyon. The [NPU device plugin](../README.md#npu) shall be deployed first.
 
 1. Create the instance type: `kubectl apply -f azureml/aml_gpu_instance.yaml`
 2. Convert the ONNX model with [convert-qnn.py](model-register/convert-qnn.py) and register it in AzureML as `lego-yolov5-qnn`. The scoring script reads `model.qdq.onnx`, `labels.json` and `settings.json` from the model folder.

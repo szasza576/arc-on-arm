@@ -126,6 +126,20 @@ run(parse_args(), MyController())
 - `stop()` is called if the newest result is older than `--control-max-age` (0.5 s), if `decide()` fails and at the exit.
 - It can't interrupt a running `decide()`, so don't wait in that for the motors.
 
+# Build a use case on it
+
+A use case is its own Python package which plugs into the pipeline, it never copies the common code. See [anomaly](../anomaly/README.md) for an example.
+
+| Part | How |
+|---|---|
+| Settings | `parse_args(extra=f)`: `f(add)` adds options, `add("belt-speed", 30, "help", int)` is `--belt-speed` and `EDGE_BELT_SPEED` |
+| Control | a `Controller`, see above |
+| Drawing on the video | `run(args, controller, drawer=f)`: `f(frame, detections)` draws in place instead of the default boxes |
+| Web page | `web.WebServer(port, html, status, actions)`: `GET /`, `GET /api/status`, `POST /api/<action>`. No authentication |
+| LEGO conveyor belt | `legohat.Belt(driver, serial, speed)`: motors on port A and B of the Build HAT, needs `buildhat`. Drivers: `buildhat`, `fake`, `none` |
+
+The container of a use case takes the common code from this directory, see its Dockerfile and compose file.
+
 # Tests
 
 The tests need neither the board nor a camera nor the endpoint:

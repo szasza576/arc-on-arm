@@ -4,7 +4,8 @@ import argparse
 import os
 
 
-def parse_args(argv=None) -> argparse.Namespace:
+def parse_args(argv=None, extra=None) -> argparse.Namespace:
+    """extra(add) adds the options of a use case, e.g. add("belt-speed", 30, "speed of the belt", int)."""
     parser = argparse.ArgumentParser(prog="edge_video", description=__doc__)
 
     def add(name, default, help_text, type_=str, **kwargs):
@@ -49,6 +50,8 @@ def parse_args(argv=None) -> argparse.Namespace:
         "a picture whose answer is slower gets the previous boxes", float)
     add("control-max-age", 0.5, "stop the actuators if the newest result is older, seconds", float)
     add("stats-interval", 10.0, "seconds between two statistics lines", float)
+    if extra:
+        extra(add)
 
     args = parser.parse_args(argv)
     if args.width < 16 or args.height < 16 or args.width % 2 or args.height % 2:

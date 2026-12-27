@@ -89,8 +89,9 @@ class Picture:
 
 
 class Pipeline:
-    def __init__(self, args, controller: Controller, source=None, detector=None, publisher=None):
+    def __init__(self, args, controller: Controller, source=None, detector=None, publisher=None, drawer=None):
         self.args = args
+        self.drawer = drawer  # drawer(frame, detections), None is draw()
         self.stopping = threading.Event()
         self.failure = None
         self.results = LatestResult()
@@ -158,7 +159,7 @@ class Pipeline:
                         frame = frame.copy()  # the worker may still read it
                     last = self.results.recent(self.args.control_max_age)
                     detections = last.detections if last else []
-                draw(frame, detections)
+                (self.drawer or draw)(frame, detections)
                 if self.publisher.write(bgr_to_nv12(frame)):
                     self.stats.add(streamed=1, delay=time.monotonic() - picture.captured_at)
         except Exception as error:
@@ -233,10 +234,10 @@ class Pipeline:
         self.publisher.close()
 
 
-def run(args, controller: Controller | None = None) -> None:
+def run(args, controller: Controller | None = None, drawer=None) -> None:
     """Entry point of the use cases: run(parse_args(), MyController())."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(threadName)s: %(message)s")
-    pipeline = Pipeline(args, controller or LogController())
+    pipeline = Pipeline(args, controller or LogController(), drawer=drawer)
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: pipeline.stopping.set())
     pipeline.run()

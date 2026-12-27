@@ -1,11 +1,5 @@
 # Anomaly detection on the LEGO conveyor belt
 
-<!--
-Skeleton committed with SPEC.md. Two work packages fill it in parallel, each only in its own sections,
-so that the branches merge without conflicts. Do not move or rename the headings.
-  [A] = work package A (Azure ML side), [B] = work package B (edge side). See SPEC.md, section 15.
--->
-
 A LEGO conveyor belt carries LEGO "products" past the USB camera of the Particle Tachyon. The model is trained **only on pictures of good products** and returns a heatmap of the deviation from them, so any defect (missing brick, wrong colour, wrong length, shifted brick) is found without labels. The board draws the defects in red on the live video, counts them on a web page and starts/stops the belt.
 
 Status: the training pictures are rendered from the digital twin in Blender; the physical belt is not assembled yet. After the assembly the model is retrained on camera pictures ([Retrain with real camera pictures](#retrain-with-real-camera-pictures)). The design is in [SPEC.md](SPEC.md).

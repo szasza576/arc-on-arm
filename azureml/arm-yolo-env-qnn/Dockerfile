@@ -5,7 +5,7 @@
 #   /dev/fastrpc-cdsp        channel to the NPU
 #   /usr/lib/dsp (ro)        DSP firmware files of the board
 #
-# The stock AzureML inference image is only a wrapper (nginx, runit) around azmlinfsrv, hence it is started directly here.
+# AzureML always starts the container with "runsvdir /var/runit", hence azmlinfsrv has to be a runit service.
 
 ########## Stage 1: FastRPC library (libcdsprpc.so) ##########
 FROM ubuntu:24.04 AS fastrpc-build
@@ -31,7 +31,7 @@ ENV LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUNBUFFERED=1
 
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-        ca-certificates python3 python3-venv libyaml-0-2 libbsd0 && \
+        ca-certificates python3 python3-venv runit libyaml-0-2 libbsd0 && \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=fastrpc-build /opt/fastrpc/lib/ /usr/lib/
@@ -48,9 +48,15 @@ RUN ln -s "$(python -c 'import onnxruntime_qnn, os; print(os.path.dirname(onnxru
 ENV ADSP_LIBRARY_PATH="/opt/qnn-libs;/usr/lib/dsp/cdsp;/usr/lib/dsp" \
     LD_LIBRARY_PATH=/opt/qnn-libs
 
-# AzureML mounts the scoring script here and sets AZUREML_ENTRY_SCRIPT and AZUREML_MODEL_DIR
+# AzureML mounts the model and the scoring script, and sets AML_APP_ROOT, AZUREML_ENTRY_SCRIPT and AZUREML_MODEL_DIR.
+# Runs as root because /dev/fastrpc-cdsp is accessible only for root on the board.
 RUN mkdir -p /var/azureml-app
-EXPOSE 5001
+COPY --chmod=755 <<"EOT" /var/runit/azmlinfsrv/run
+#!/bin/bash
+exec 2>&1
+cd "${AML_APP_ROOT:-/var/azureml-app}"
+exec azmlinfsrv --entry_script "${AZUREML_ENTRY_SCRIPT:-main.py}" --port 5001
+EOT
 
-# Runs as root because /dev/fastrpc-cdsp is accessible only for root on the board
-CMD ["/bin/bash", "-c", "cd ${AML_APP_ROOT:-/var/azureml-app} && exec azmlinfsrv --entry_script ${AZUREML_ENTRY_SCRIPT:-main.py} --port 5001"]
+EXPOSE 5001
+CMD ["runsvdir", "/var/runit"]

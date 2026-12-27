@@ -128,6 +128,8 @@ This example runs a YOLOv5 model on the NPU of a Particle Tachyon. The device pl
 
 The endpoint name and the compute name (`tachyon-compute`) are in [endpoint.yaml](deployment-qnn/endpoint.yaml). Change them if yours are different.
 
+Note: `az ml online-deployment update` silently ignores a changed `instance_type`. Delete and create the deployment again to change it.
+
 # Troubleshoot
 ## I get ImgPullError
 This repo is not continuously updated and if Azure updates the versions then it will fall out of sync. Please update the version numbers in the relevant files or open an issue here so I'm notified.

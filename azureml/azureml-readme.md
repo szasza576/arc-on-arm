@@ -128,6 +128,8 @@ This example runs a YOLOv5 model on the NPU of a Particle Tachyon. The [NPU devi
 
 The endpoint name and the compute name (`tachyon-compute`) are in [endpoint.yaml](deployment-qnn/endpoint.yaml). Change them if yours are different.
 
+The number of the instances is set by `min_instances` and `max_instances` in [deployment.yaml](deployment-qnn/deployment.yaml). `instance_count` has no effect.
+
 Note: `az ml online-deployment update` silently ignores a changed `instance_type`. Delete and create the deployment again to change it.
 
 # Troubleshoot

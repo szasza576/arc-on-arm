@@ -12,6 +12,7 @@ webrtcLocalUDPAddress: :8189
 hls: false
 rtmp: false
 srt: false
+moq: false
 
 # Anybody on the network can watch, only the board itself can publish.
 authMethod: internal

@@ -35,7 +35,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     add("detector", "npu", "where the model runs; 'none' only streams the video", choices=["npu", "cpu", "none"])
     add("workers", 3, "parallel inference threads", int)
     add("confidence", 0.0, "minimum score, 0 takes it from settings.json", float)
-    add("iou", 0.0, "overlap limit of the boxes, 0 takes it from settings.json", float)
+    add("iou", 0.4, "boxes with a bigger overlap are merged, 0 takes the limit from settings.json", float)
 
     add("encoder", "hardware", "H.264 encoder", choices=["hardware", "software"])
     add("encoder-device", "/dev/video1", "device of the hardware encoder")

@@ -44,6 +44,7 @@ Each setting is a command line option and an environment variable too (`--fps` i
 | `EDGE_BITRATE` | 4000000 | Video bitrate in bit/s |
 | `EDGE_WORKERS` | 3 | Number of pictures which are analysed in parallel |
 | `EDGE_CONFIDENCE` | 0 | Minimum score, 0 takes it from the settings of the model |
+| `EDGE_IOU` | 0.4 | Boxes with a bigger overlap than this are merged, 0 takes it from the settings of the model |
 
 The Logitech C922 supports 5, 7.5, 10, 15, 20, 24, 30 and 60 fps in 720p MJPEG. Its automatic exposure lowers the frame rate in the dark by default (15 fps instead of 30), the pipeline turns this off.
 

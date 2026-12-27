@@ -64,9 +64,34 @@ Each setting is a command line option and an environment variable too (`--fps` i
 | `EDGE_CONFIDENCE` | 0 | Drops the objects below this score. The endpoint has its own limit too |
 | `EDGE_IOU` | 0.4 | Boxes with a bigger overlap than this are merged, 0 turns it off |
 
-The Logitech C922 supports 5, 7.5, 10, 15, 20, 24, 30 and 60 fps in 720p MJPEG. Its automatic exposure lowers the frame rate in the dark by default (15 fps instead of 30), the pipeline turns this off.
-
 The program changes the settings of the camera and they stay so after the exit.
+
+# Frame rates
+
+The Logitech C922 supports these frame rates in 720p (MJPEG): **5, 7.5, 10, 15, 20, 24, 30 and 60 fps**. You can set any other value too, then the camera runs in the next faster mode and the extra pictures are dropped. For example 25 fps is made from 30 fps. List the modes of your camera with this command:
+
+```bash
+v4l2-ctl -d /dev/video2 --list-frameintervals=width=1280,height=720,pixelformat=MJPG
+```
+
+The automatic exposure of the camera lowers the frame rate in the dark by default (15 fps instead of 30). The pipeline turns this off.
+
+Measured on the Tachyon in 720p with 4 endpoint instances and 4 workers, 1 minute for each:
+
+| | 15 fps | 24 fps | 25 fps | 30 fps |
+|---|---|---|---|---|
+| Video output | 15 fps | 24 fps | 25 fps | 30 fps |
+| Pictures missing from the video | 0 | 0 | 0 | 0 |
+| Analysed pictures per second | 15 | 23.7 | 23.6 | 26 |
+| Pictures with their own answer | ~100% | 99% | 94% | 87% |
+| Response time of the endpoint | 100-110 ms | 95-100 ms | 106-114 ms | 100-111 ms |
+| CPU usage of the pipeline | 0.9 core | 1.15 cores | 1.35 cores | 1.4 cores |
+| CPU usage of the whole board | 50% | 63% | 71% | 73% |
+| Hottest sensor after 1 minute | 86 °C | 87 °C | 90 °C | 89 °C |
+
+- 24 fps is the best choice with this setup. The 4 instances can analyse about 26 pictures per second, above that more and more pictures get the previous boxes.
+- 25 fps is worse than 24 because the camera doesn't have this mode, so the pictures arrive unevenly.
+- The temperatures are only informative, the tests didn't start from the same temperature (the 25 fps one started on a warm board). The board needs cooling for continuous use.
 
 # Statistics
 

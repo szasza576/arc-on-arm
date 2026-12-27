@@ -26,7 +26,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     add("source", "/dev/video2", "camera device, picture or video file, or 'test' for a generated picture")
     add("width", 1280, "picture width", int)
     add("height", 720, "picture height", int)
-    add("fps", 25.0, "frame rate of the output, any value up to what the camera can do", float)
+    add("fps", 24.0, "frame rate of the output, any value up to what the camera can do", float)
     add("exposure-ms", 0.0, "fixed exposure time in ms, 0 is automatic", float)
     add("gain", -1, "camera gain with fixed exposure (0-255), -1 leaves it unchanged", int)
     add("power-line", 50, "mains frequency against flickering light, Hz", int, choices=[0, 50, 60])

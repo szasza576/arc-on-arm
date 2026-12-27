@@ -37,7 +37,7 @@ ENDPOINT="--resource-group arc-on-arm --workspace-name arconarm --name yolov5-qn
   az ml online-endpoint show $ENDPOINT --query scoring_uri -o tsv
 } | ssh particle@<board IP> 'read -r EDGE_ENDPOINT_KEY; read -r EDGE_ENDPOINT_URL
   export EDGE_ENDPOINT_KEY EDGE_ENDPOINT_URL
-  cd arc-on-arm/use-cases/common && EDGE_FPS=15 docker compose up -d'
+  cd arc-on-arm/use-cases/common && docker compose up -d'
 ```
 
 Use `docker compose stop` and `docker compose start` on the board to pause it, these keep the key. After `docker compose down` you have to pass the key again.
@@ -55,7 +55,7 @@ Each setting is a command line option and an environment variable too (`--fps` i
 | Variable | Default | Meaning |
 |---|---|---|
 | `EDGE_WIDTH`, `EDGE_HEIGHT` | 1280, 720 | Resolution, the camera shall support it |
-| `EDGE_FPS` | 25 | Frame rate. If the camera doesn't have this mode then a faster one is used and the extra pictures are dropped |
+| `EDGE_FPS` | 24 | Frame rate. If the camera doesn't have this mode then a faster one is used and the extra pictures are dropped |
 | `EDGE_EXPOSURE_MS` | 0 | Fixed exposure time in ms, 0 is automatic. It shall be shorter than the time of one frame |
 | `EDGE_GAIN` | -1 | Gain with fixed exposure (0-255), -1 leaves it unchanged |
 | `EDGE_BITRATE` | 4000000 | Video bitrate in bit/s |

@@ -11,4 +11,3 @@ spec:
     requests:
       cpu: "500m"
       memory: "1Gi"
-      nvidia.com/gpu: 1

@@ -43,7 +43,7 @@ The same base setup will be used to implement 3 different use-cases which are th
 |----------|-------------|--------|
 | [Iotrains](use-cases/iotrains) | A LEGO train carries a camera and the AI model finds the LEGO minifigures in its pictures. Based on [arc-iotrains](https://github.com/szasza576/arc-iotrains). | planned |
 | [AI-factory](use-cases/ai-factory) | A LEGO conveyor belt carries LEGO shapes. The AI model recognizes them in the camera picture and the sorter arm separates them by colour or length. | planned |
-| [Anomaly](use-cases/anomaly) | Uses the same conveyor belt. The AI model is trained on pictures exported from the digital twin of the belt and looks for defects on the running belt. | planned |
+| [Anomaly](use-cases/anomaly) | Uses the same conveyor belt. An anomaly model (EfficientAD-S, anomalib) is trained only on good pictures exported from the digital twin of the belt; its heatmap shows any defect on the running belt. Trained and quantized in Azure ML, runs on the NPU. | in progress |
 
 # Basic setup
 

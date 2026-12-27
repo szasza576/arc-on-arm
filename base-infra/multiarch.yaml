@@ -17,7 +17,7 @@ spec:
       template:
         spec:
           containers:
-          - image: tonistiigi/binfmt:qemu-v8.1.5
+          - image: tonistiigi/binfmt:qemu-v10.2.3
             name: multi-platform
             args:
             - '--install'

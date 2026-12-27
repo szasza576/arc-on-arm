@@ -1,0 +1,5 @@
+__pycache__/
+
+# Test pictures and videos of the board
+media/*
+!media/.gitkeep

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Conveyor belt inspection</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 960px; margin: 1em auto; padding: 0 1em; }
+    iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
+    #defects { font-size: 4em; font-weight: bold; color: #c00; }
+    button, input { font-size: 1.1em; padding: 0.3em 0.8em; }
+    input { width: 5em; }
+    #message { color: #c00; }
+  </style>
+</head>
+<body>
+  <h1>Conveyor belt inspection</h1>
+  <iframe id="video" allow="autoplay"></iframe>
+  <p>Defects: <span id="defects">-</span> <button id="reset">Reset</button></p>
+  <p>Belt: <b id="state">-</b></p>
+  <p>
+    <label>Speed (-100..100) <input id="speed" type="number" min="-100" max="100"></label>
+    <button id="start">Start</button>
+    <button id="stop">Stop</button>
+  </p>
+  <p id="message"></p>
+  <script>
+    const element = id => document.getElementById(id);
+    element("video").src = `http://${location.hostname}:8889/video`;
+    let prefilled = false;
+
+    function show(status) {
+      element("defects").textContent = status.defects;
+      element("state").textContent = status.belt.state + (status.belt.error ? `: ${status.belt.error}` : "");
+      if (!prefilled) {
+        element("speed").value = status.belt.speed;
+        prefilled = true;
+      }
+    }
+
+    async function call(path, body) {
+      try {
+        const response = await fetch(path, body && { method: "POST", body: JSON.stringify(body) });
+        const answer = await response.json();
+        if (!response.ok) throw new Error(answer.error);
+        show(answer);
+        if (body) element("message").textContent = "";
+      } catch (error) {
+        element("message").textContent = error.message;
+      }
+    }
+
+    element("reset").onclick = () => call("/api/reset", {});
+    element("start").onclick = () => {
+      const speed = element("speed").value;
+      call("/api/start", speed === "" ? {} : { speed: Number(speed) });
+    };
+    element("stop").onclick = () => call("/api/stop", {});
+    call("/api/status");
+    setInterval(() => call("/api/status"), 1000);
+  </script>
+</body>
+</html>

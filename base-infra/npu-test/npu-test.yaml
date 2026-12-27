@@ -1,0 +1,29 @@
+# Runs the NPU smoke test through the device plugin: no privileged mode, no hostPath volume.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: npu-test
+  namespace: default
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      containers:
+        - name: npu-test
+          image: docker.io/library/npu-test:latest
+          imagePullPolicy: Never     # built on the board and imported into K3s, see the README
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+              nvidia.com/gpu: 1      # the NPU, see qnn-device-plugin.yaml
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault

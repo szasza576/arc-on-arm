@@ -1,0 +1,14 @@
+$schema: https://azuremlschemas.azureedge.net/latest/kubernetesOnlineDeployment.schema.json
+name: qnn
+type: kubernetes
+endpoint_name: yolov5-qnn
+model: azureml:lego-yolov5-qnn@latest
+environment:
+  name: arm-yolo-env-qnn
+  version: 1
+  image: localhost:5000/arm-yolo-env-qnn:1   # local registry of the board
+code_configuration:
+  code: ../
+  scoring_script: scoring_arm_yolov5_qnn.py
+instance_type: gpuinstancetype   # the device plugin of arc-on-tachyon publishes the NPU as nvidia.com/gpu
+instance_count: 1

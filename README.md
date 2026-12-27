@@ -124,7 +124,7 @@ resources:
   limits:
     nvidia.com/gpu: 1
 ```
-The name is not a mistake: the instance types of Azure ML accept only `nvidia.com/gpu` as accelerator and the Tachyon has no NVIDIA GPU. Up to 4 pods can share the NPU. The matching Azure ML instance type is [aml_gpu_instance.yaml](azureml/aml_gpu_instance.yaml); it can be applied once the Azure ML extension is installed.
+The name is not a mistake: the instance types of Azure ML accept only `nvidia.com/gpu` as accelerator and the Tachyon has no NVIDIA GPU. Up to 5 pods can share the NPU (one NPU process per pod), this is the limit of the hardware. The matching Azure ML instance type is [aml_gpu_instance.yaml](azureml/aml_gpu_instance.yaml); it can be applied once the Azure ML extension is installed.
 
 The NPU (Hexagon HTP v68) runs only models with static shapes, quantized to 8 or 16 bit.
 

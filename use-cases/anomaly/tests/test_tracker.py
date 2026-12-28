@@ -81,3 +81,11 @@ def test_long_gap_while_standing():
         tracker.update([], 1 + number / FPS, False)
     move(tracker, [0.5], 4, t=6.0)
     assert tracker.defects == 1
+
+
+def test_random_flickers_on_a_standing_belt_are_not_counted():
+    tracker = DefectTracker()
+    random = np.random.default_rng(0)
+    for number in range(300):  # a single-picture false box in every 2 seconds for 10 minutes
+        tracker.update([box(random.uniform(0.1, 0.9), random.uniform(0.1, 0.9))], 2.0 * number, False)
+    assert tracker.defects == 0

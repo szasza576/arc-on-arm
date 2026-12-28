@@ -114,15 +114,13 @@ The tag belongs to extension version 1.1.119. You can check the tag in use with 
 This example runs a YOLOv5 model on the NPU of a Particle Tachyon. The [NPU device plugin](../README.md#npu) shall be deployed first.
 
 1. Create the instance type: `kubectl apply -f azureml/aml_gpu_instance.yaml`
-2. Convert the ONNX model with the generic converter [model-convert](model-convert/convert_qnn.py) (preset `yolov5`: static 640×640 input, letterbox, only the three raw heads) and register it in AzureML as `lego-yolov5-qnn`. The scoring script reads `model.qdq.onnx`, `labels.json` and `settings.json` from the model folder. Locally (`pip install -r azureml/model-convert/requirements.txt`), with the AutoML model folder and 50-100 pictures of the real environment:
+2. Convert the ONNX model with the generic converter [model-convert](model-convert/convert_qnn.py) (preset `yolov5`: static 640×640 input, letterbox, only the three raw heads) and register it in AzureML as `lego-yolov5-qnn` (register the `model-qnn` folder: the scoring script looks in its `model` subfolder). The scoring script reads `model.qdq.onnx`, `labels.json` and `settings.json` from the model folder. Locally (`pip install -r azureml/model-convert/requirements.txt`), with the AutoML model folder and 50-100 pictures of the real environment:
    ```bash
-   python azureml/model-convert/convert_qnn.py --model ./model --images ./calibration-pictures --preset yolov5 --output ./model-qnn
+   python azureml/model-convert/convert_qnn.py --model ./model --images ./calibration-pictures --preset yolov5 --output ./model-qnn/model
    ```
    Or as a serverless CPU job, with the float model and the pictures registered in AzureML:
-   ```bash
-   az ml job create -g $ResourceGroup -w $MLWorkspaceName -f azureml/model-convert/job.yaml \
-     --set inputs.onnx_model.path=azureml:my-yolo-onnx@latest \
-           inputs.calibration_data.path=azureml:my-yolo-pictures@latest inputs.preset=yolov5
+   ```powershell
+   az ml job create -g $ResourceGroup -w $MLWorkspaceName -f azureml/model-convert/job.yaml --set inputs.onnx_model.path=azureml:my-yolo-onnx@latest inputs.calibration_data.path=azureml:my-yolo-pictures@latest inputs.preset=yolov5
    ```
    The other presets and options: `python azureml/model-convert/convert_qnn.py --help`. Tests: `cd azureml/model-convert && python -m pytest`.
 3. Build and push the environment image on the board:

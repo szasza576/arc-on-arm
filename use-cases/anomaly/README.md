@@ -135,10 +135,14 @@ az ml model create -g $RG -w $WS --name lego-anomaly-onnx --type custom_model \
 # Full run, later, when the trial works end to end
 JOB=$(az ml job create -g $RG -w $WS -f use-cases/anomaly/azureml/train/job.yaml \
   --set inputs.max_steps=70000 inputs.max_minutes=150 limits.timeout=10800 --query name -o tsv)
+# then stream and register it as above (e.g. --tags steps=70000) and continue with steps 4 and 5
 
-# Another model, same metrics in the same experiment (PatchCore/PaDiM: add resources.instance_type=Standard_E4s_v3)
+# Another model, same metrics in the same experiment. The default model_args (model_size=small) are only for
+# EfficientAd: give the model's own arguments or "-" for none. PatchCore/PaDiM need no GPU.
 az ml job create -g $RG -w $WS -f use-cases/anomaly/azureml/train/job.yaml \
   --set inputs.model=Stfpm inputs.model_args="backbone=resnet18" inputs.max_steps=10000
+az ml job create -g $RG -w $WS -f use-cases/anomaly/azureml/train/job.yaml \
+  --set inputs.model=Patchcore inputs.model_args=- resources.instance_type=Standard_E4s_v3
 ```
 
 The model is any class of `anomalib.models` (`inputs.model`), its arguments are `key=value;key=value` (`inputs.model_args`, `-` = none). EfficientAD lowers its learning rate at 95 % of `max_steps`, so the trial is a complete, shorter training. The metrics are in the experiment `lego-anomaly-train` (see [Model choice](#model-choice)).
@@ -183,10 +187,12 @@ EDGE_ENDPOINT_KEY=$(az ml online-endpoint get-credentials -g $RG -w $WS -n lego-
 
 `smoke_test.py` (standard library only) prints per picture the `anomaly_score` (≥ 0.5 = anomalous), the boxes, the round trip and the NPU inference time, then the averages. For your own test picture use `--images test.jpg` without `--expect-normal`; to see the defects in red on the video, use it as the source of the app (step 6).
 
-Update the model: with 4 of 4 NPU slots a rolling update fails with `OutOfQuota`, so scale down first, then update (back to 4/4, takes the latest model):
+Update the model: with 4 of 4 NPU slots a rolling update fails with `OutOfQuota`, so scale down to 1 first, change the model at 1 instance (takes the latest model), then go back to 4:
 ```bash
+D="-g $RG -w $WS -f use-cases/anomaly/azureml/deployment/deployment.yaml"
 az ml online-deployment update -g $RG -w $WS -e lego-anomaly -n qnn --set scale_settings.min_instances=1 scale_settings.max_instances=1
-az ml online-deployment update -g $RG -w $WS -f use-cases/anomaly/azureml/deployment/deployment.yaml
+az ml online-deployment update $D --set scale_settings.min_instances=1 scale_settings.max_instances=1
+az ml online-deployment update $D
 ```
 A changed `instance_type` needs delete and create. The first start of each instance takes tens of seconds (QNN graph finalization).
 
@@ -265,6 +271,7 @@ The devices of the board can be changed with `CAMERA` (`/dev/video2`), `ENCODER`
 They need neither the board nor a camera, endpoint or Build HAT. The browser test is skipped without Playwright and Chromium.
 
 ```bash
+cd use-cases/anomaly
 pip install numpy opencv-python-headless pytest playwright
 python -m pytest tests
 ```
@@ -272,6 +279,7 @@ python -m pytest tests
 To try the whole app on any machine which has FFmpeg, start the stub endpoint (it takes the strongly red areas as defects) and give the app a video. The video output needs MediaMTX too, the counter works without it.
 
 ```bash
+cd use-cases/anomaly
 python tests/fake_endpoint.py 8000 &
 PYTHONPATH=../common EDGE_ENDPOINT_KEY=test python -m anomaly_app --source video.mp4 --encoder software \
   --endpoint-url http://127.0.0.1:8000/score --belt-driver fake

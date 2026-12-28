@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 # the noise of a standing box) and this far across it.
 ALONG_MIN, ALONG_MAX = -0.03, 0.25
 ACROSS_MAX = 0.08
-LOST_SECONDS = 1.0  # a track which is not seen for this long while the belt moves is gone
+LOST_SECONDS = 1.0  # a track which is not seen for this long is gone (a counted one only while the belt moves)
 
 
 @dataclass
@@ -28,7 +28,6 @@ class DefectTracker:
     def __init__(self, direction: int = -1, min_hits: int = 3):
         self.direction, self.min_hits = direction, max(1, min_hits)
         self.tracks: list[Track] = []
-        self.last_defect_at = None
         self.lock = threading.Lock()  # update() and reset() come from different threads
         self.reset()
 
@@ -41,11 +40,11 @@ class DefectTracker:
     def update(self, detections, t: float, moving: bool) -> None:
         """The boxes of one analysed picture, t is its capture time."""
         with self.lock:
-            if moving:
-                self.tracks = [track for track in self.tracks if t - track.seen <= LOST_SECONDS]
-            else:
+            if not moving:  # a counted defect in view stays while the belt stands, flickers still expire
                 for track in self.tracks:
-                    track.seen = t  # nothing gets lost while the belt stands
+                    if track.hits >= self.min_hits:
+                        track.seen = t
+            self.tracks = [track for track in self.tracks if t - track.seen <= LOST_SECONDS]
 
             pairs = []
             for i, track in enumerate(self.tracks):
@@ -70,4 +69,3 @@ class DefectTracker:
                 track.hits += 1
                 if track.hits == self.min_hits:
                     self.defects += 1
-                    self.last_defect_at = t

@@ -420,9 +420,9 @@ finally:
 **Counting (`DefectTracker`).** One defect is visible in many pictures while the belt moves, and the heatmap can flicker. Simple centroid matching along the belt direction:
 1. `update(detections, t, moving)` with the boxes of one analysed picture and its `captured_at`.
 2. For every pair of track and box: `along = (box.x − track.x) · direction`, `across = |box.y − track.y|` (box centres, relative units). The pair can match if `−0.03 ≤ along ≤ 0.25` and `across ≤ 0.08`. Pairs are assigned greedily by `|box.x − track.x| + across`, each track and box once.
-3. A matched track takes the new position, `hits += 1`. When `hits` reaches `min_hits` (3) the track is counted once: `defects += 1`, `last_defect_at = t`.
+3. A matched track takes the new position, `hits += 1`. When `hits` reaches `min_hits` (3) the track is counted once: `defects += 1`.
 4. An unmatched box starts a new track with `hits = 1`.
-5. While `moving`, a track not seen for more than 1.0 s is deleted (the defect has left the picture or was a flicker). While the belt is stopped, nothing expires, so a defect in view is not counted again when the belt restarts.
+5. A track not seen for more than 1.0 s is deleted (the defect has left the picture or was a flicker). While the belt is stopped, counted tracks don't expire, so a defect in view is not counted again when the belt restarts; uncounted ones (flickers) still do.
 6. `reset()`: `defects = 0`, `since = now`; existing tracks stay counted, so a visible defect is not counted again.
 
 A product that comes back on the next lap left the picture long before, so it starts a new track and is counted again (user decision). The constants (0.03, 0.25, 0.08, 1.0 s) are named constants in `tracker.py`.
